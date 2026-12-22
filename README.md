@@ -137,6 +137,10 @@ that `ydotoold` does on Linux.
   `backends/windows.py` — common keys should work, but it hasn't been
   exhaustively checked against every `pyautogui` key name.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE)
