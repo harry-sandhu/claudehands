@@ -65,7 +65,7 @@ log "Installing Python dependencies (uv sync)"
 # --- 4. ydotoold permissions and service ---------------------------------
 relogin_needed=false
 
-if ! id -nG "$USER" | grep -qw input; then
+if [[ " $(id -nG "$USER") " != *" input "* ]]; then
     log "Adding $USER to the 'input' group (sudo password required)"
     sudo usermod -aG input "$USER"
     relogin_needed=true
