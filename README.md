@@ -102,10 +102,24 @@ that `ydotoold` does on Linux.
   (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
   falls back to Page-Up/Page-Down keypresses — won't do anything in an app
   that only reacts to actual scroll input (e.g. some canvases), and moves a
-  full page per unit of `amount` rather than one wheel notch. Even with
-  `wlrctl`, the unit scaling and up/down sign convention in
-  `backends/linux.py`'s `scroll()` are best-effort guesses from the docs,
-  not verified against a real app yet.
+  full page per unit of `amount` rather than one wheel notch. The
+  Page-Up/Page-Down fallback (no `wlrctl` installed) has been verified
+  against a real app: in Firefox, `scroll(-3)` paged down three screens and
+  `scroll(2)` paged back up two, confirming positive = up / negative = down.
+  The `wlrctl` path itself (unit scaling, sign convention) is still an
+  unverified best-effort guess from its docs — nothing here had `wlrctl`
+  installed to test against.
+- Linux: `focus_window()` assumes mainline Hyprland's plain string dispatch
+  (`hyprctl dispatch focuswindow address:...`). It was not possible to
+  verify this on the machine this project was built on, because that
+  machine runs a heavily customized Hyprland build (the "caelestia"
+  dotfiles) that routes `hyprctl dispatch` through a Lua layer
+  (`hl.dispatch(...)`) with a different, undocumented calling convention —
+  plain dispatch strings fail there with a Lua syntax error. That's a
+  quirk of one nonstandard setup, not mainline Hyprland, so this project
+  doesn't special-case it; but if `focus_window()` throws a Lua-flavored
+  error on your system, this is why, and you're likely on a similarly
+  customized build.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display — not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.
