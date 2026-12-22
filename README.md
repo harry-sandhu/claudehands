@@ -28,9 +28,11 @@ tool names and arguments work on both.
 - `move_mouse(x, y)` / `click(button, double)` / `click_at(x, y, button, double)`
   — mouse control
 - `type_text(text)` / `key(combo)` — keyboard input
-- `scroll(amount)` — **Windows only**. `ydotool` (Linux) has no wheel/scroll
-  command, so this tool simply doesn't register on Linux rather than
-  shipping a fake implementation.
+- `scroll(amount)` — mouse wheel. On Windows, via `pyautogui`. On Linux,
+  real wheel events via `wlrctl` if it's installed (AUR, not in official
+  Arch repos: `yay -S wlrctl`); otherwise falls back to Page-Up/Page-Down
+  keypresses, which pages content but isn't a true wheel event — see
+  Known limitations.
 
 ## Install
 
@@ -96,7 +98,14 @@ that `ydotoold` does on Linux.
   for `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols)
   and `wtype` (standard `virtual-keyboard` protocol). `ydotool` goes through
   `/dev/uinput` directly, so it's compositor-agnostic.
-- Linux: no scroll-wheel tool (`ydotool` has none).
+- Linux: `scroll()` only sends a real wheel event if `wlrctl` is installed
+  (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
+  falls back to Page-Up/Page-Down keypresses — won't do anything in an app
+  that only reacts to actual scroll input (e.g. some canvases), and moves a
+  full page per unit of `amount` rather than one wheel notch. Even with
+  `wlrctl`, the unit scaling and up/down sign convention in
+  `backends/linux.py`'s `scroll()` are best-effort guesses from the docs,
+  not verified against a real app yet.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display — not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.
