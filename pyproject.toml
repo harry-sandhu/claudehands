@@ -5,6 +5,7 @@ description = "Desktop-control MCP server for Claude Code (Linux/Wayland via gri
 authors = [
     { name = "harry-sandhu", email = "120314298+harry-sandhu@users.noreply.github.com" }
 ]
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.4.0",

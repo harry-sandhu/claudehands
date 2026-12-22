@@ -1,6 +1,7 @@
 # claudehands
 
 [![lint](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml)
+[![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
 A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
 and **Windows**. Anthropic's own "computer use" feature is macOS-only and
@@ -135,3 +136,7 @@ that `ydotoold` does on Linux.
   translated to `pyautogui` names via a small lookup table in
   `backends/windows.py` — common keys should work, but it hasn't been
   exhaustively checked against every `pyautogui` key name.
+
+## License
+
+[MIT](LICENSE)
