@@ -1,25 +1,40 @@
 # claudehands
 
-A Wayland-native MCP server that gives Claude Code desktop control under
-Hyprland (or any wlroots compositor). Anthropic's own "computer use" feature
-is macOS-only and closed-source; this fills the same role on Linux/Wayland
-using native tools instead of X11-only ones like `xdotool`/`scrot`.
+A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
+and **Windows**. Anthropic's own "computer use" feature is macOS-only and
+closed-source; this fills the same role elsewhere.
+
+- **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `wtype`,
+  `hyprctl`) instead of X11-only ones like `xdotool`/`scrot`.
+- **Windows**: `pyautogui` + `pywin32`.
+
+The backend is picked automatically at runtime based on the OS — the same
+tool names and arguments work on both.
+
+> **Windows support is new and untested on a real Windows machine.** It was
+> written against `pyautogui`/`pywin32`'s documented APIs but hasn't been
+> run for real yet. The Linux backend is the one that's actually been
+> verified end-to-end (launching an app, screenshotting it, clicking in it).
+> If you try it on Windows, issues (key-name mismatches, `SetForegroundWindow`
+> being blocked by Windows' foreground-lock rules, multi-monitor DPI scaling
+> on screenshots) are expected — please report back what breaks.
 
 ## Tools it exposes
 
-- `screenshot(region=False)` — capture the screen via `grim` (optionally a
-  region picked interactively with `slurp`)
+- `screenshot(region=False)` — capture the screen (region selection is
+  Linux-only, via `slurp`)
 - `list_windows()` / `active_window()` / `focus_window(address)` — window
-  introspection and focus via `hyprctl`
+  introspection and focus
 - `move_mouse(x, y)` / `click(button, double)` / `click_at(x, y, button, double)`
-  — mouse control via `ydotool`
-- `type_text(text)` / `key(combo)` — keyboard input via `wtype`
+  — mouse control
+- `type_text(text)` / `key(combo)` — keyboard input
+- `scroll(amount)` — **Windows only**. `ydotool` (Linux) has no wheel/scroll
+  command, so this tool simply doesn't register on Linux rather than
+  shipping a fake implementation.
 
-Not supported: mouse wheel scrolling. `ydotool` has no wheel/scroll command
-in this version; there's no honest way to fake it, so it's left out rather
-than shipped broken.
+## Install
 
-## Install (one command)
+### Linux (one command)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.sh | bash
@@ -45,7 +60,7 @@ ydotool mousemove -a 100 100   # cursor should jump; no error printed
 
 Then open `/mcp` in Claude Code and confirm `claudehands` shows Connected.
 
-### Manual install
+#### Manual install (Linux)
 
 If you'd rather see every step (or aren't on Arch), do it by hand:
 
@@ -59,13 +74,39 @@ systemctl --user enable --now ydotool.service
 claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehands
 ```
 
+### Windows
+
+No installer script yet — do it by hand, and expect to debug something
+(see the untested-software warning above):
+
+```powershell
+git clone https://github.com/harry-sandhu/claudehands.git
+cd claudehands
+uv sync
+claude mcp add claudehands --scope user -- uv --directory "$PWD" run claudehands
+```
+
+Requires Python 3.12+ and `uv` on PATH. No sudo/admin step or relogin is
+needed on Windows — `pyautogui`/`pywin32` don't need the special permissions
+that `ydotoold` does on Linux.
+
 ## Known limitations
 
-- Tested only under Hyprland; other wlroots compositors should work for
-  `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols) and
-  `wtype` (standard `virtual-keyboard` protocol). `ydotool` goes through
+- Linux: tested only under Hyprland; other wlroots compositors should work
+  for `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols)
+  and `wtype` (standard `virtual-keyboard` protocol). `ydotool` goes through
   `/dev/uinput` directly, so it's compositor-agnostic.
-- No scroll-wheel tool (see above).
-- `screenshot(region=True)` opens an interactive crosshair on the live
-  display — not useful in a fully unattended loop, only when a human is at
-  the keyboard to help pick the region.
+- Linux: no scroll-wheel tool (`ydotool` has none).
+- Linux: `screenshot(region=True)` opens an interactive crosshair on the
+  live display — not useful in a fully unattended loop, only when a human
+  is at the keyboard to help pick the region.
+- Windows: `screenshot(region=True)` isn't implemented at all — raises
+  immediately.
+- Windows: `focus_window` may silently fail to raise a window, depending on
+  what currently holds focus — this is a Windows OS restriction
+  (`SetForegroundWindow` foreground-lock), not a bug in this code, and
+  there's no clean workaround.
+- Windows: `key()`'s modifier/key names (`ctrl`, `alt`, `Return`, …) are
+  translated to `pyautogui` names via a small lookup table in
+  `backends/windows.py` — common keys should work, but it hasn't been
+  exhaustively checked against every `pyautogui` key name.

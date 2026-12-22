@@ -1,13 +1,15 @@
 [project]
 name = "claudehands"
 version = "0.1.0"
-description = "Wayland/Hyprland desktop-control MCP server for Claude Code (grim/slurp screenshots, ydotool input, hyprctl windows)"
+description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl; Windows via pyautogui/pywin32)"
 authors = [
     { name = "harry-sandhu", email = "120314298+harry-sandhu@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
     "mcp>=2.4.0",
+    "pyautogui>=0.9.54; sys_platform == 'win32'",
+    "pywin32>=306; sys_platform == 'win32'",
 ]
 
 [project.scripts]
