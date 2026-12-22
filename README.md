@@ -1,5 +1,7 @@
 # claudehands
 
+[![lint](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml)
+
 A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
 and **Windows**. Anthropic's own "computer use" feature is macOS-only and
 closed-source; this fills the same role elsewhere.
