@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `STATUS.md`: a plain, single-page breakdown of what's actually been
+  verified against a real desktop vs. written-but-unproven (the Windows
+  backend, other compositors) vs. not built at all (Windows
+  accessibility, a Windows installer) -- linked from the top of the
+  README. Also set the GitHub repo description and topics (`mcp`,
+  `model-context-protocol`, `claude`, `claude-code`,
+  `desktop-automation`, `automation`, `wayland`, `hyprland`, `linux`,
+  `windows`, `accessibility`, `screenshot`) for discoverability.
 - `find_elements(address, role=None, name_contains=None)` (Linux/Hyprland
   only): the accessibility/element-query tool previously documented as a
   deliberate, deferred gap -- finds UI elements by AT-SPI role/name

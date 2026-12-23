@@ -7,7 +7,9 @@
 A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland) —
 verified** and **Windows — experimental, untested on a real Windows machine**.
 Anthropic's own "computer use" feature is macOS-only and closed-source; this
-fills the same role elsewhere.
+fills the same role elsewhere. See [STATUS.md](STATUS.md) for a plain
+breakdown of what's actually been verified vs. written-but-unproven vs.
+not built yet.
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
   `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`. The
