@@ -1,6 +1,7 @@
 # claudehands
 
 [![lint](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml)
+[![test](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
 A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
@@ -72,10 +73,13 @@ tool names and arguments work on both.
   releasing it (e.g. to hold an arrow key while screenshotting continuous,
   held-key-driven behavior), then release it later with the same combo
   string
-- `paste_text(text)` — set the clipboard and paste (`ctrl+v`) instead of
-  typing keystroke-by-keystroke; faster and more reliable for long text or
-  special characters, but overwrites the current clipboard and won't work
-  in fields that block paste (e.g. some password fields)
+- `paste_text(text, shortcut="ctrl+v")` — set the clipboard and paste
+  instead of typing keystroke-by-keystroke; faster and more reliable for
+  long text or special characters, but overwrites the current clipboard
+  and won't work in fields that block paste (e.g. some password fields).
+  `shortcut` overrides the paste keystroke itself, for apps where plain
+  ctrl+v means something else (e.g. some terminal emulators use
+  `"ctrl+shift+v"`).
 - `get_clipboard()` — read the current clipboard contents as text
 - `wait(seconds)` — pause before the next tool call, for pacing chained UI
   actions
@@ -186,10 +190,11 @@ that `ydotoold` does on Linux.
   that doesn't expose a cursor-move equivalent), it falls back to `ydotool`
   with a self-calibration step: `ydotool`'s own absolute positioning was
   found to land ~2x off the requested coordinate on this project's dev
-  machine, so the fallback measures the real ratio once per process (via
-  a reference move checked against `hyprctl cursorpos`) and corrects for
-  it. This assumes a roughly constant, linear ratio and calibrates once;
-  it won't notice a monitor/resolution change mid-session.
+  machine, so the fallback measures the real ratio (via a reference move
+  checked against `hyprctl cursorpos`) and corrects for it. This assumes a
+  roughly constant, linear ratio and caches it per monitor (name +
+  resolution), recalibrating automatically if the focused monitor or its
+  resolution changes mid-session.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display — not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.
@@ -205,6 +210,21 @@ that `ydotoold` does on Linux.
   exhaustively checked against every `pyautogui` key name.
 - `paste_text()` overwrites whatever is currently on the clipboard, and
   does nothing to restore it afterward.
+
+## Tests
+
+```bash
+uv run pytest
+```
+
+Unit tests cover both backends' pure logic (argument building, validation,
+fallback behavior, stepping) and server.py's tool-level composition, by
+monkeypatching the single subprocess choke point (`linux._run`) or the
+relevant `pyautogui`/`pywin32` calls -- they don't touch a real compositor,
+`ydotoold`, or Windows API, so they run the same in CI as on either dev
+machine. They're a safety net for the logic in this repo, not a substitute
+for the live, on-machine testing described throughout this README and the
+CHANGELOG for anything that depends on real OS/compositor behavior.
 
 ## Contributing
 

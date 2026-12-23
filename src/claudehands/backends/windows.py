@@ -11,6 +11,7 @@ that's expected until someone runs it for real and reports back.
 
 import io
 import json
+import time
 
 import pyautogui
 import win32api
@@ -165,29 +166,46 @@ def click(button: str = "left", clicks: int = 1) -> None:
 
 
 def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 10) -> None:
-    """Press `button` at (x1, y1), drag to (x2, y2), then release.
-    pyautogui.dragTo already moves in intermediate steps internally (via its
-    `duration`), which most drag targets need to see rather than a teleport."""
+    """Press `button` at (x1, y1), move through `steps` intermediate
+    positions to (x2, y2), then release. Steps manually rather than via
+    pyautogui.dragTo(duration=...): dragTo's duration controls *timing*,
+    not the number of intermediate points actually sent, so `steps` there
+    didn't mean the same thing it does on the Linux backend (more steps
+    there just stretched the same motion over more time, not more visible
+    waypoints) -- this matches Linux's contract instead, where `steps` is
+    the number of waypoints the pointer visibly passes through."""
     if button not in _CLICK_BUTTONS:
         raise ValueError(f"button must be one of {sorted(_CLICK_BUTTONS)}")
+    steps = max(1, steps)
     pyautogui.moveTo(x1, y1)
-    pyautogui.dragTo(x2, y2, duration=max(0.1, steps * 0.02), button=button)
+    pyautogui.mouseDown(button=button)
+    try:
+        for i in range(1, steps + 1):
+            x = round(x1 + (x2 - x1) * i / steps)
+            y = round(y1 + (y2 - y1) * i / steps)
+            pyautogui.moveTo(x, y)
+            time.sleep(0.02)
+    finally:
+        pyautogui.mouseUp(button=button)
 
 
 def type_text(text: str) -> None:
     pyautogui.write(text)
 
 
-def paste_text(text: str) -> None:
-    """Set the clipboard to `text` via win32clipboard, then press ctrl+v.
-    Clobbers the user's existing clipboard contents."""
+def paste_text(text: str, mods: list[str] | None = None, target: str = "v") -> None:
+    """Set the clipboard to `text`, then press the paste shortcut (default
+    ctrl+v). Clobbers the user's existing clipboard contents. `mods`/
+    `target` override the shortcut itself, for apps that don't use plain
+    ctrl+v."""
+    mods = ["ctrl"] if mods is None else mods
     win32clipboard.OpenClipboard()
     try:
         win32clipboard.EmptyClipboard()
         win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
     finally:
         win32clipboard.CloseClipboard()
-    pyautogui.hotkey("ctrl", "v")
+    press_combo(mods, target)
 
 
 def get_clipboard() -> str:

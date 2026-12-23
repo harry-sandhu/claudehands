@@ -214,12 +214,15 @@ def type_text(text: str) -> str:
 
 
 @mcp.tool()
-def paste_text(text: str) -> str:
-    """Set the clipboard to `text` and paste it (ctrl+v). Faster and more
-    reliable than type_text for long text or special characters, but
-    overwrites the current clipboard and won't work in fields that block
-    paste (e.g. some password fields)."""
-    _backend.paste_text(text)
+def paste_text(text: str, shortcut: str = "ctrl+v") -> str:
+    """Set the clipboard to `text` and paste it. Faster and more reliable
+    than type_text for long text or special characters, but overwrites the
+    current clipboard and won't work in fields that block paste (e.g. some
+    password fields). `shortcut` overrides the paste keystroke itself --
+    e.g. some terminal emulators use "ctrl+shift+v" instead, since plain
+    ctrl+v already does something else there."""
+    mods, target = _parse_combo(shortcut)
+    _backend.paste_text(text, mods, target)
     return f"pasted {len(text)} chars"
 
 

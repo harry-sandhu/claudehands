@@ -4,7 +4,67 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- A pytest unit test suite (`tests/`) covering both backends' pure logic
+  (argument building, validation, fallback behavior, calibration caching,
+  stepping) and server.py's tool-level composition, plus a `test` CI
+  workflow that runs it on every push/PR touching `src/`, `tests/`, or
+  `pyproject.toml`. Everything is driven by monkeypatching the single
+  subprocess choke point (`linux._run`) or the relevant `pyautogui`/
+  `pywin32` calls (the latter stubbed into `sys.modules` for CI, which
+  doesn't have real Windows APIs), so none of it needs a real compositor,
+  `ydotoold`, or Windows to run. Addresses the single biggest gap flagged
+  by an independent code-quality review: zero automated tests/Python CI
+  up to this point.
+- `paste_text(text, shortcut="ctrl+v")` (both backends, plus the matching
+  `mods`/`target` parameters on the underlying backend functions): lets
+  the paste keystroke itself be overridden, for apps (e.g. some terminal
+  emulators) where plain ctrl+v already means something else.
+
 ### Fixed
+- Found via a follow-up pass addressing lower-priority findings an earlier
+  review round had logged but not yet acted on:
+  - Linux: the comma-injection guard added to `set_window_workspace`
+    wasn't applied to `move_window`/`resize_window`, which build the
+    identical vulnerable pattern (`f"exact {x} {y},address:{address}"`) --
+    a literal comma in `address` would have silently corrupted the
+    dispatch into a different command instead of erroring. Now validated
+    consistently via `_check_dispatch_arg()` on all three.
+  - Linux: `_lua_str()` only escaped backslash and single-quote; a literal
+    newline, carriage return, or NUL byte in a workspace name or address
+    would have produced an invalid Lua string literal (or worse) instead
+    of a clean error. Now escapes all of them.
+  - Linux: `_cursorpos()` parsed `hyprctl cursorpos`'s output with a bare
+    `.split(",")`, fragile to minor output-format drift. Now parsed with a
+    small regex that tolerates extra whitespace and negative coordinates,
+    and raises a clear `RuntimeError` instead of an opaque `ValueError` if
+    the output doesn't parse at all.
+  - Linux: `_focused_monitor()` silently fell back to `monitors[0]` if no
+    monitor reported itself focused -- wrong on a multi-monitor setup
+    whenever the first-listed monitor isn't the one in use. Now falls back
+    to whichever monitor's bounds actually contain the current cursor
+    position first, before giving up and using `monitors[0]`.
+  - Linux: the ydotool coordinate-scale calibration (`_calibrate_ydotool_scale`)
+    cached its result for the whole process, so a monitor swap or
+    resolution change mid-session would silently keep using a now-wrong
+    ratio. Now keyed on the focused monitor's name + resolution, so a
+    change invalidates the cache and triggers a fresh calibration.
+  - Linux: `key()`/`press_combo()`/`key_down()`/`key_up()` had no way to
+    represent a literal `+` character, since `+` itself separates combo
+    parts in the input syntax. Added a `"plus"` key name (mapped to the
+    dedicated numpad-plus evdev code) as the escape hatch, e.g.
+    `"ctrl+plus"`.
+  - Linux: `screenshot(region=True)`'s `slurp` call used the default 10s
+    subprocess timeout, which could abort a human who was still dragging
+    out a region selection. Interactive region selection now has no
+    timeout.
+  - Windows: `drag()`'s `steps` parameter controlled `pyautogui.dragTo`'s
+    `duration` only, not the actual number of intermediate points sent --
+    a contract mismatch with the Linux backend, where `steps` is the
+    number of waypoints the pointer visibly passes through. Rewritten to
+    step manually (mouseDown, N `moveTo` calls, mouseUp in a `finally`,
+    matching Linux's drag() contract exactly, including releasing the
+    button even if an intermediate move raises).
 - Found via a 20-agent parallel code review:
   - Linux: `drag()` no longer leaves the virtual mouse button held down
     if an intermediate `move_mouse()` call raises (e.g. a transient

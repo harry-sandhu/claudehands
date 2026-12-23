@@ -34,6 +34,7 @@ Lua-dispatch builds.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -86,6 +87,12 @@ _KEYCODES = {
     "insert": 110, "delete": 111,
     "altgr": 100,
     "logo": 125, "super": 125,
+    # '+' itself separates combo parts in key()/press_combo()'s input
+    # syntax, so there's no way to name a literal '+' by typing the
+    # character -- use "plus" instead (e.g. "ctrl+plus"). Maps to the
+    # dedicated numpad-plus key (KEY_KPPLUS), the one evdev code that
+    # unambiguously means "+" regardless of shift state.
+    "plus": 78,
 }
 
 
@@ -96,7 +103,7 @@ def _keycode(name: str) -> int:
     return _KEYCODES[key]
 
 
-def _run(cmd: list[str], timeout: int = 10) -> subprocess.CompletedProcess:
+def _run(cmd: list[str], timeout: int | None = 10) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
@@ -106,7 +113,36 @@ def _require_ok(result: subprocess.CompletedProcess, action: str) -> None:
 
 
 def _lua_str(value: str) -> str:
-    return "'" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+    """Quote `value` as a single-quoted Lua string literal. Escapes
+    backslash/quote (the minimum needed for a valid literal) plus newline,
+    carriage return, and NUL, since an unescaped literal newline in a
+    single-quoted Lua string is a syntax error, not just a cosmetic issue
+    -- and all of these go into a shell command, not just a Lua literal, so
+    leaving them raw could also misdirect hyprctl's own argument parsing."""
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace("'", "\\'")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\0", "\\0")
+    )
+    return "'" + escaped + "'"
+
+
+def _check_dispatch_arg(value: str, label: str) -> None:
+    """Some mainline hyprctl dispatch calls below build a single argv
+    string with a literal comma as hyprctl's own field separator (e.g.
+    "exact 800 600,address:0x...") -- a comma inside `value` itself would
+    silently corrupt that into a different, wrong dispatch call rather than
+    erroring. Addresses normally come from hyprctl itself and workspace
+    names are usually short identifiers, so this should rarely trigger,
+    but it's cheap insurance against a crafted or surprising value."""
+    if "," in value:
+        raise ValueError(
+            f"{label} may not contain a comma -- hyprctl's dispatch syntax "
+            f"uses it as an argument separator, so this would silently "
+            f"corrupt the dispatch call (got {value!r})"
+        )
 
 
 def _dispatch(mainline_args: list[str], lua_call: str, action: str) -> str:
@@ -139,7 +175,10 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
             w, h = match["size"]
             cmd += ["-g", f"{x},{y} {w}x{h}"]
         elif region:
-            slurp_result = _run(["slurp"])
+            # No timeout: this blocks on a human interactively dragging out
+            # a region on screen, which can take arbitrarily long -- the
+            # usual 10s default would abort a slow selection outright.
+            slurp_result = _run(["slurp"], timeout=None)
             _require_ok(slurp_result, "slurp region selection")
             cmd += ["-g", slurp_result.stdout.strip()]
         cmd.append(str(path))
@@ -185,6 +224,8 @@ def set_window_workspace(address: str, workspace: str) -> str:
     """Move a window to a workspace without following it there. Use this
     to "minimize" (move to a special workspace, e.g. "special:minimized")
     and to restore it (move back to a normal workspace number)."""
+    _check_dispatch_arg(workspace, "workspace")
+    _check_dispatch_arg(address, "address")
     lua_value = workspace if workspace.isdigit() else _lua_str(workspace)
     return _dispatch(
         ["movetoworkspacesilent", f"{workspace},address:{address}"],
@@ -204,6 +245,7 @@ def toggle_floating(address: str) -> str:
 
 
 def move_window(address: str, x: int, y: int) -> str:
+    _check_dispatch_arg(address, "address")
     return _dispatch(
         ["movewindowpixel", f"exact {x} {y},address:{address}"],
         f"hl.dsp.window.move({{x={x}, y={y}, relative=false, window={_lua_str('address:' + address)}}})",
@@ -212,6 +254,7 @@ def move_window(address: str, x: int, y: int) -> str:
 
 
 def resize_window(address: str, width: int, height: int) -> str:
+    _check_dispatch_arg(address, "address")
     return _dispatch(
         ["resizewindowpixel", f"exact {width} {height},address:{address}"],
         f"hl.dsp.window.resize({{x={width}, y={height}, window={_lua_str('address:' + address)}}})",
@@ -267,6 +310,9 @@ def maximize_window(address: str) -> str:
 
 
 _ydotool_scale: tuple[float, float] | None = None
+_ydotool_scale_monitor: tuple[str, int, int] | None = None
+
+_CURSORPOS_RE = re.compile(r"(-?\d+)\s*,\s*(-?\d+)")
 
 
 def _focused_monitor() -> dict:
@@ -276,14 +322,30 @@ def _focused_monitor() -> dict:
     for monitor in monitors:
         if monitor.get("focused"):
             return monitor
+    # No monitor reported itself focused (seen transiently on some
+    # compositor states) -- next best guess is whichever monitor's bounds
+    # currently contain the cursor, rather than blindly assuming
+    # monitors[0], which is wrong on a multi-monitor setup whenever the
+    # first-listed monitor isn't the one actually in use.
+    try:
+        cursor_x, cursor_y = _cursorpos()
+        for monitor in monitors:
+            mx, my = monitor.get("x", 0), monitor.get("y", 0)
+            mw, mh = monitor.get("width", 0), monitor.get("height", 0)
+            if mx <= cursor_x < mx + mw and my <= cursor_y < my + mh:
+                return monitor
+    except (RuntimeError, subprocess.TimeoutExpired, ValueError):
+        pass
     return monitors[0]
 
 
 def _cursorpos() -> tuple[int, int]:
     result = _run(["hyprctl", "cursorpos"])
     _require_ok(result, "hyprctl cursorpos")
-    x_str, y_str = result.stdout.strip().split(",")
-    return int(x_str.strip()), int(y_str.strip())
+    match = _CURSORPOS_RE.search(result.stdout)
+    if not match:
+        raise RuntimeError(f"unexpected hyprctl cursorpos output: {result.stdout!r}")
+    return int(match.group(1)), int(match.group(2))
 
 
 def _calibrate_ydotool_scale() -> tuple[float, float]:
@@ -295,17 +357,22 @@ def _calibrate_ydotool_scale() -> tuple[float, float]:
     assumes a screen half the real resolution. The exact ratio isn't
     guaranteed to be 2 on every machine (and may not even be a clean
     constant), so rather than hardcode a guess, this calibrates once per
-    process: move to a known reference point via the raw (uncorrected)
-    ydotool call, read back where Hyprland's own cursorpos says the
-    pointer actually landed, and cache the ratio to correct every future
-    ydotool-based move. Only used when Hyprland's own movecursor dispatch
-    isn't available (see move_mouse) -- that path doesn't need correction
-    since it IS Hyprland's own authoritative cursor position.
+    distinct monitor configuration: move to a known reference point via the
+    raw (uncorrected) ydotool call, read back where Hyprland's own
+    cursorpos says the pointer actually landed, and cache the ratio to
+    correct every future ydotool-based move. The cache is keyed on the
+    focused monitor's name and resolution, so a monitor swap or a
+    resolution change mid-session invalidates it and triggers a fresh
+    calibration instead of silently reusing a now-wrong ratio. Only used
+    when Hyprland's own movecursor dispatch isn't available (see
+    move_mouse) -- that path doesn't need correction since it IS
+    Hyprland's own authoritative cursor position.
     """
-    global _ydotool_scale
-    if _ydotool_scale is not None:
-        return _ydotool_scale
+    global _ydotool_scale, _ydotool_scale_monitor
     monitor = _focused_monitor()
+    monitor_key = (monitor.get("name", ""), monitor["width"], monitor["height"])
+    if _ydotool_scale is not None and _ydotool_scale_monitor == monitor_key:
+        return _ydotool_scale
     ref_x, ref_y = monitor["width"] // 4, monitor["height"] // 4
     _require_ok(
         _run(["ydotool", "mousemove", "-a", str(ref_x), str(ref_y)]),
@@ -315,6 +382,7 @@ def _calibrate_ydotool_scale() -> tuple[float, float]:
     scale_x = actual_x / ref_x if ref_x else 1.0
     scale_y = actual_y / ref_y if ref_y else 1.0
     _ydotool_scale = (scale_x, scale_y)
+    _ydotool_scale_monitor = monitor_key
     return _ydotool_scale
 
 
@@ -397,23 +465,29 @@ def type_text(text: str) -> None:
     _require_ok(_run(["ydotool", "type", text]), "ydotool type")
 
 
-def paste_text(text: str) -> None:
-    """Set the clipboard to `text` via wl-copy, then press ctrl+v. Faster
-    and more reliable than type_text for long text or special characters,
-    but requires the target field to accept paste (some password fields
-    block it) and clobbers the user's existing clipboard contents.
+def paste_text(text: str, mods: list[str] | None = None, target: str = "v") -> None:
+    """Set the clipboard to `text`, then press the paste shortcut (default
+    ctrl+v). Faster and more reliable than type_text for long text or
+    special characters, but requires the target field to accept paste
+    (some password fields block it) and clobbers the user's existing
+    clipboard contents.
+
+    `mods`/`target` override the paste shortcut itself -- e.g. some
+    terminal emulators use ctrl+shift+v instead of ctrl+v, since ctrl+v
+    already means something else there (pass mods=["ctrl", "shift"]).
 
     wl-copy daemonizes to keep serving the clipboard after it "exits", so
     its stdout/stderr must not be captured with a pipe -- a pipe stays open
     (inherited by the daemonized process) until the clipboard is
     overwritten, and subprocess.run() would hang waiting for EOF on it.
     """
+    mods = ["ctrl"] if mods is None else mods
     result = subprocess.run(
         ["wl-copy", "--", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10
     )
     if result.returncode != 0:
         raise RuntimeError("wl-copy failed")
-    press_combo(["ctrl"], "v")
+    press_combo(mods, target)
 
 
 def press_combo(mods: list[str], target: str) -> None:
