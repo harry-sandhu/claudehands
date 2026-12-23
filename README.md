@@ -4,8 +4,8 @@
 [![test](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
-A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland) —
-verified** and **Windows — experimental, untested on a real Windows machine**.
+A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland):
+verified**, and **Windows: experimental, untested on a real Windows machine**.
 Anthropic's own "computer use" feature is macOS-only and closed-source; this
 fills the same role elsewhere. See [STATUS.md](STATUS.md) for a plain
 breakdown of what's actually been verified vs. written-but-unproven vs.
@@ -16,99 +16,99 @@ not built yet.
   backend that's actually been run and verified end-to-end (launching an
   app, screenshotting it, clicking in it).
 - **Windows**: `pyautogui` + `pywin32`. Written against their documented
-  APIs but never run on a real Windows machine — see the callout below
+  APIs but never run on a real Windows machine; see the callout below
   before relying on it.
 
-The backend is picked automatically at runtime based on the OS — the same
-tool names and arguments work on both, modulo the platform differences
+The backend is picked automatically at runtime based on the OS, using the
+same tool names and arguments on both, modulo the platform differences
 called out throughout this README.
 
 > **Windows support is untested on a real Windows machine.** It was
 > written against `pyautogui`/`pywin32`'s documented APIs but hasn't been
 > run for real yet. If you try it on Windows, issues (key-name mismatches,
 > `SetForegroundWindow` being blocked by Windows' foreground-lock rules,
-> multi-monitor DPI scaling on screenshots) are expected — please open an
+> multi-monitor DPI scaling on screenshots) are expected. Please open an
 > issue with what broke, ideally the first real-world confirmation either
 > way for that platform.
 
 ## Tools it exposes
 
-- `screenshot(region=False, window=None)` — capture the screen, or just one
+- `screenshot(region=False, window=None)`: capture the screen, or just one
   window's current geometry if `window` (an address) is given (region
   selection is Linux-only, via `slurp`)
-- `list_windows()` / `active_window()` / `focus_window(address)` — window
+- `list_windows()` / `active_window()` / `focus_window(address)`: window
   introspection and focus
-- `find_window(title_contains=None, class_contains=None)` — filter
+- `find_window(title_contains=None, class_contains=None)`: filter
   `list_windows()` by a case-insensitive substring match, instead of
   parsing its JSON yourself
-- `wait_for_window(title_contains=None, class_contains=None, closed=False, timeout=10.0)`
-  — poll until a matching window appears (or, with `closed=True`,
+- `wait_for_window(title_contains=None, class_contains=None, closed=False, timeout=10.0)`:
+  poll until a matching window appears (or, with `closed=True`,
   disappears), or raise `TimeoutError`
-- `close_window(address)` — close a window
-- `minimize_window(address)` / `maximize_window(address)` / `restore_window(address)`
-  — first-class window-state tools. On Linux/Hyprland, minimize moves the
+- `close_window(address)`: close a window
+- `minimize_window(address)` / `maximize_window(address)` / `restore_window(address)`:
+  first-class window-state tools. On Linux/Hyprland, minimize moves the
   window to a special workspace (there's no native minimize concept) and
   maximize *toggles* Hyprland's fullscreen dispatch (calling it twice
-  un-maximizes — there's no separate un-maximize dispatch); on Windows
+  un-maximizes, since there's no separate un-maximize dispatch); on Windows
   these are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE` calls, and
   maximize is idempotent there.
-- `move_window(address, x, y)` / `resize_window(address, width, height)` —
+- `move_window(address, x, y)` / `resize_window(address, width, height)`:
   reposition/resize a window. On Linux/Hyprland these only have a visible
-  effect on a *floating* window (see `toggle_floating` below) — this
-  matches mainline Hyprland's own tiled/floating distinction, it's not a
+  effect on a *floating* window (see `toggle_floating` below); this
+  matches mainline Hyprland's own tiled/floating distinction, not a
   limitation specific to this project.
-- `toggle_floating(address)` — tiled ↔ floating (Linux/Hyprland only;
+- `toggle_floating(address)`: tiled ↔ floating (Linux/Hyprland only;
   Windows windows are always effectively floating, so there's nothing to
   toggle there)
-- `switch_workspace(workspace)` — switch the active workspace; `workspace`
+- `switch_workspace(workspace)`: switch the active workspace; `workspace`
   can be a number (`"3"`), a relative move (`"+1"`, `"-1"`), or a
-  special-workspace name (`"special:foo"`) (Linux/Hyprland only — Windows
+  special-workspace name (`"special:foo"`) (Linux/Hyprland only; Windows
   has no equivalent exposed via `pywin32`)
-- `set_window_workspace(address, workspace)` — move a window to a
+- `set_window_workspace(address, workspace)`: move a window to a
   workspace without following it there (Linux/Hyprland only)
-- `list_workspaces()` — list all workspaces as JSON (Linux/Hyprland only)
-- `find_elements(address, role=None, name_contains=None)` — find UI
+- `list_workspaces()`: list all workspaces as JSON (Linux/Hyprland only)
+- `find_elements(address, role=None, name_contains=None)`: find UI
   elements inside a window by accessibility role and/or name (both
   case-insensitive substrings) instead of guessing coordinates from a
   screenshot; returns `{role, name, at, size}` with `at`/`size` already
   in absolute screen coordinates, ready for `click_at`/`move_mouse`
   (Linux/Hyprland only, and only for apps that expose an AT-SPI
-  accessibility tree — see Known limitations)
-- `get_mouse_position()` — the cursor's current absolute coordinates, e.g.
+  accessibility tree; see Known limitations)
+- `get_mouse_position()`: the cursor's current absolute coordinates, e.g.
   to verify a `move_mouse`/`drag` actually landed where requested
-- `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`
-  — mouse control; `clicks` (default 1) supports triple-click and beyond,
+- `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`:
+  mouse control; `clicks` (default 1) supports triple-click and beyond,
   `double` is kept as shorthand for `clicks=2`
-- `drag(x1, y1, x2, y2, button, steps)` — press, move through `steps`
+- `drag(x1, y1, x2, y2, button, steps)`: press, move through `steps`
   intermediate positions, then release; for drag-and-drop, sliders, canvas
   drawing, or drag-selecting text
-- `type_text(text)` / `key(combo)` — keyboard input via simulated
+- `type_text(text)` / `key(combo)`: keyboard input via simulated
   keystrokes
-- `key_down(combo)` / `key_up(combo)` — press and hold a key/combo without
+- `key_down(combo)` / `key_up(combo)`: press and hold a key/combo without
   releasing it (e.g. to hold an arrow key while screenshotting continuous,
   held-key-driven behavior), then release it later with the same combo
   string
-- `release_all_keys()` — release every key/combo still held via
+- `release_all_keys()`: release every key/combo still held via
   `key_down()` that hasn't been matched with a `key_up()` yet; a recovery
   tool for when a session gets interrupted mid-hold and a key would
   otherwise stay stuck down for the rest of the desktop session
-- `paste_text(text, shortcut="ctrl+v")` — set the clipboard and paste
+- `paste_text(text, shortcut="ctrl+v")`: set the clipboard and paste
   instead of typing keystroke-by-keystroke; faster and more reliable for
   long text or special characters, but overwrites the current clipboard
   and won't work in fields that block paste (e.g. some password fields).
   `shortcut` overrides the paste keystroke itself, for apps where plain
   ctrl+v means something else (e.g. some terminal emulators use
   `"ctrl+shift+v"`).
-- `get_clipboard()` — read the current clipboard contents as text
-- `wait(seconds)` — pause before the next tool call, for pacing chained UI
+- `get_clipboard()`: read the current clipboard contents as text
+- `wait(seconds)`: pause before the next tool call, for pacing chained UI
   actions
-- `scroll(amount, horizontal=False)` / `scroll_at(x, y, amount, horizontal=False)`
-  — mouse wheel, vertical or horizontal, at the current position or at
+- `scroll(amount, horizontal=False)` / `scroll_at(x, y, amount, horizontal=False)`:
+  mouse wheel, vertical or horizontal, at the current position or at
   `(x, y)`. On Windows, via `pyautogui`. On Linux, real wheel events via
   `wlrctl` if it's installed (AUR, not in official Arch repos:
   `yay -S wlrctl`); otherwise falls back to Page-Up/Page-Down (vertical)
   or Left/Right-arrow (horizontal) keypresses, which move focused
-  content but aren't true wheel events — see Known limitations.
+  content but aren't true wheel events; see Known limitations.
 
 ## Install
 
@@ -119,26 +119,26 @@ curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.1.0/ins
 ```
 
 This checks for `git` first, clones the repo, installs missing dependencies
-(Arch/pacman only — on other distros, install `grim slurp ydotool hyprland
+(Arch/pacman only; on other distros, install `grim slurp ydotool hyprland
 uv wl-clipboard` yourself first; the script prints the Debian/Ubuntu or
 Fedora package-name differences if it detects `apt`/`dnf`), runs `uv sync`,
 sets up `ydotoold`, runs a self-test (screenshot + window listing, to prove
-`grim`/`hyprctl`/the Python package actually work — not just that the
+`grim`/`hyprctl`/the Python package actually work, not just that the
 script didn't error), and registers the MCP server with Claude Code at
 user scope.
 
 Two things it genuinely cannot do for you, because Linux doesn't allow it:
 
-1. It may ask for your **sudo password** — at most once in practice (the
+1. It may ask for your **sudo password**, at most once in practice (the
    script asks upfront if anything below needs it, and sudo caches that
    for the rest of the run), to install missing packages and/or add you
    to the `input` group (needed so `ydotoold` can use `/dev/uinput`).
 2. If your account wasn't already in that group, you must **log out and
-   back in** afterward — group membership only applies to new login
+   back in** afterward: group membership only applies to new login
    sessions, not the one that just ran the script.
 
-After relogging in (if it was needed), verify mouse/keyboard input works —
-the self-test above already confirmed screenshot/window-listing, but it
+After relogging in (if it was needed), verify mouse/keyboard input works.
+The self-test above already confirmed screenshot/window-listing, but it
 runs before the relogin, so it can't touch `ydotool`:
 
 ```bash
@@ -152,8 +152,8 @@ Then open `/mcp` in Claude Code and confirm `claudehands` shows Connected.
 `python3-gi` + `at-spi2-core` on Debian/Ubuntu). This isn't installed by
 the script above since it's heavier than the rest and only one tool
 needs it. It's checked against the *system* Python, not claudehands's
-own virtualenv — see the comment above `find_elements()` in
-`backends/linux.py` for why — so no `uv sync` is needed for it.
+own virtualenv (see the comment above `find_elements()` in
+`backends/linux.py` for why), so no `uv sync` is needed for it.
 
 #### Manual install (Linux)
 
@@ -171,11 +171,11 @@ claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehan
 
 ### Windows
 
-No installer script yet — do it by hand, and expect to debug something
+No installer script yet; do it by hand, and expect to debug something
 (see the untested-software warning above).
 
 Requires **Python 3.12+** and **`uv`** on PATH first. No sudo/admin step or
-relogin is needed on Windows — `pyautogui`/`pywin32` don't need the special
+relogin is needed on Windows: `pyautogui`/`pywin32` don't need the special
 permissions that `ydotoold` does on Linux.
 
 ```powershell
@@ -186,7 +186,7 @@ claude mcp add claudehands --scope user -- uv --directory "$PWD" run claudehands
 ```
 
 Verify the Python package itself works before relying on it through Claude
-Code — this doesn't touch Claude Code or the MCP registration, just proves
+Code: this doesn't touch Claude Code or the MCP registration, just proves
 `pyautogui`/`pywin32` and the package import correctly on your machine:
 
 ```powershell
@@ -205,14 +205,14 @@ uv run python scripts/windows_smoke_test.py
 It drives a disposable Notepad window through every function in the
 Windows backend (window management, mouse, keyboard, clipboard,
 screenshots) and prints a PASS/FAIL report. This is the single most
-useful thing anyone can contribute right now — nobody outside the
+useful thing anyone can contribute right now: nobody outside the
 original dev's Linux machine has ever run this backend, so a report
 either way (it worked / here's what broke) directly improves this
 section. Paste the script's output, plus the two screenshots it saves,
 into a new issue using the "Platform confirmation" template:
 https://github.com/harry-sandhu/claudehands/issues/new/choose.
 
-If something breaks at any step above, please open an issue regardless —
+If something breaks at any step above, please open an issue regardless;
 this is the one platform with no confirmed working install yet.
 
 ## Known limitations
@@ -229,14 +229,14 @@ this is the one platform with no confirmed working install yet.
   clients. `ydotool` was verified correct against both.
 - Linux: `scroll()` only sends a real wheel event if `wlrctl` is installed
   (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
-  falls back to Page-Up/Page-Down keypresses — won't do anything in an app
-  that only reacts to actual scroll input (e.g. some canvases), and moves a
-  full page per unit of `amount` rather than one wheel notch. The
+  falls back to Page-Up/Page-Down keypresses. This won't do anything in an
+  app that only reacts to actual scroll input (e.g. some canvases), and
+  moves a full page per unit of `amount` rather than one wheel notch. The
   Page-Up/Page-Down fallback (no `wlrctl` installed) has been verified
   against a real app: in Firefox, `scroll(-3)` paged down three screens and
   `scroll(2)` paged back up two, confirming positive = up / negative = down.
   The `wlrctl` path itself (unit scaling, sign convention) is still an
-  unverified best-effort guess from its docs — nothing here had `wlrctl`
+  unverified best-effort guess from its docs; nothing here had `wlrctl`
   installed to test against.
 - Linux: `focus_window()`, `switch_workspace()`, `set_window_workspace()`,
   `toggle_floating()`, `move_window()`, `resize_window()`, `close_window()`,
@@ -244,7 +244,7 @@ this is the one platform with no confirmed working install yet.
   (e.g. `hyprctl dispatch focuswindow address:...`). Some customized
   Hyprland builds (observed: the "caelestia" dotfiles) route
   `hyprctl dispatch` through a Lua layer instead, breaking that syntax
-  with an `hl.dispatch(...)` error — when that specific error appears,
+  with an `hl.dispatch(...)` error; when that specific error appears,
   these functions retry with the equivalent `hl.dsp.*` Lua call
   (`backends/linux.py`'s `_dispatch()`). This fallback was reverse-engineered
   against one such machine (by reading its dotfiles' own Lua config and
@@ -262,28 +262,28 @@ this is the one platform with no confirmed working install yet.
   resolution), recalibrating automatically if the focused monitor or its
   resolution changes mid-session.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
-  live display — not useful in a fully unattended loop, only when a human
+  live display: not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.
-- Windows: `screenshot(region=True)` isn't implemented at all — raises
+- Windows: `screenshot(region=True)` isn't implemented at all; it raises
   immediately.
 - Windows: `focus_window` may silently fail to raise a window, depending on
-  what currently holds focus — this is a Windows OS restriction
+  what currently holds focus. This is a Windows OS restriction
   (`SetForegroundWindow` foreground-lock), not a bug in this code, and
   there's no clean workaround.
 - Windows: `key()`'s modifier/key names (`ctrl`, `alt`, `Return`, …) are
   translated to `pyautogui` names via a small lookup table in
-  `backends/windows.py` — common keys should work, but it hasn't been
+  `backends/windows.py`; common keys should work, but it hasn't been
   exhaustively checked against every `pyautogui` key name.
 - `paste_text()` overwrites whatever is currently on the clipboard, and
   does nothing to restore it afterward.
 - `find_elements()` (Linux/Hyprland only) only works for apps that expose
-  an AT-SPI accessibility tree in the first place — not every app does.
+  an AT-SPI accessibility tree in the first place; not every app does.
   GTK/Qt apps generally do. Electron/Chromium apps (VS Code, Chrome,
   Slack, Discord, ...) generally *don't*, unless launched with
   accessibility force-enabled (e.g. `--force-renderer-accessibility` for
   Chromium-based apps), which this project doesn't do for you. When a
   window has no AT-SPI application, `find_elements()` raises a clear
-  error naming it rather than returning nothing — that's the target
+  error naming it rather than returning nothing: that's the target
   app's limitation, not a bug here. No Windows equivalent yet (would
   need UI Automation, a separate, substantial platform-specific effort);
   screenshot + visually locate the target is the current workaround

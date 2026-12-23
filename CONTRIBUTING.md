@@ -27,7 +27,7 @@ scripts/
 
 Each backend exposes the same plain-function interface (`screenshot`,
 `list_windows`, `move_mouse`, `press_combo`, `scroll`, ...). `server.py`
-only wires those into MCP tool decorators — it has no OS-specific logic
+only wires those into MCP tool decorators; it has no OS-specific logic
 itself. Adding a capability means adding a function to both backends (or
 to one, if it's genuinely platform-only, like Linux's `wlrctl`-vs-fallback
 scroll path).
@@ -38,20 +38,20 @@ scroll path).
   `uvx --from shellcheck-py shellcheck install.sh` (no local shellcheck
   install needed). CI runs this too, but catching it locally is faster.
 - **Run `uv run ruff check .` and `uv run mypy src`** before pushing
-  Python changes — CI runs both too.
+  Python changes. CI runs both too.
 - **Test against a real app, not just that the code runs.** A function
   that executes without throwing isn't the same as one that does the
-  right thing on screen — `ydotool`/`pyautogui` calls can "succeed"
+  right thing on screen; `ydotool`/`pyautogui` calls can "succeed"
   while doing nothing or the wrong thing. Launch something (even a plain
   text file in a browser works well for scroll/click/type), take a
   before/after screenshot, and look at it.
 - **State what you actually tested, in the PR description.** This repo has
   exactly one actually-verified platform/compositor combo right now: Linux
   under Hyprland. Everything else (other wlroots compositors, Windows) is
-  written against documented APIs but unconfirmed in practice — say so
+  written against documented APIs but unconfirmed in practice; say so
   plainly rather than implying it's been checked. If you *do* get it
   running on Windows or another compositor, that confirmation is one of
-  the most valuable things you can contribute — update the README's
+  the most valuable things you can contribute: update the README's
   "Known limitations" section to reflect it.
 - **Don't paper over a platform gap with a fake implementation.** If a
   capability genuinely isn't achievable on a platform (see: no wheel/scroll
@@ -68,7 +68,7 @@ scroll path).
 2. Turn `CHANGELOG.md`'s top section into `## [x.y.z] - YYYY-MM-DD`.
 3. Tag it (`git tag vx.y.z && git push origin vx.y.z`).
 4. Update the `curl .../vX.Y.Z/install.sh` tag in README.md's one-command
-   install to match — it's pinned to a tag on purpose, so a user doesn't
+   install to match: it's pinned to a tag on purpose, so a user doesn't
    get a half-finished `master` mid-development.
 
 ## Reporting a bug
