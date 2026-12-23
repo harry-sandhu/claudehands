@@ -7,8 +7,8 @@ A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
 and **Windows**. Anthropic's own "computer use" feature is macOS-only and
 closed-source; this fills the same role elsewhere.
 
-- **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `wtype`,
-  `hyprctl`) instead of X11-only ones like `xdotool`/`scrot`.
+- **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
+  `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`.
 - **Windows**: `pyautogui` + `pywin32`.
 
 The backend is picked automatically at runtime based on the OS — the same
@@ -68,9 +68,9 @@ curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/master/ins
 ```
 
 This clones the repo, installs missing dependencies (Arch/pacman only —
-on other distros, install `grim slurp ydotool wtype hyprland uv` yourself
-first), runs `uv sync`, sets up `ydotoold`, and registers the MCP server
-with Claude Code at user scope.
+on other distros, install `grim slurp ydotool hyprland uv wl-clipboard`
+yourself first), runs `uv sync`, sets up `ydotoold`, and registers the MCP
+server with Claude Code at user scope.
 
 Two things it genuinely cannot do for you, because Linux doesn't allow it:
 
@@ -120,9 +120,15 @@ that `ydotoold` does on Linux.
 ## Known limitations
 
 - Linux: tested only under Hyprland; other wlroots compositors should work
-  for `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols)
-  and `wtype` (standard `virtual-keyboard` protocol). `ydotool` goes through
-  `/dev/uinput` directly, so it's compositor-agnostic.
+  for `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols).
+  `ydotool` (all mouse and keyboard input) goes through `/dev/uinput`
+  directly, so it's compositor- and X11-vs-Wayland-agnostic. An earlier
+  version used `wtype` for keyboard input instead; it was replaced after
+  live testing showed it delivers the wrong character to XWayland clients
+  (confirmed against both a Wine game and plain `xterm`: `hyprctl` showed
+  real focus and `wtype` exited 0, but the receiving app got empty/wrong
+  bytes instead of what was sent) while working fine on native Wayland
+  clients. `ydotool` was verified correct against both.
 - Linux: `scroll()` only sends a real wheel event if `wlrctl` is installed
   (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
   falls back to Page-Up/Page-Down keypresses — won't do anything in an app

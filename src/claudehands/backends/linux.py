@@ -1,8 +1,23 @@
-"""Linux/Wayland (Hyprland) backend: grim/slurp, ydotool, wtype, hyprctl,
+"""Linux/Wayland (Hyprland) backend: grim/slurp, ydotool, hyprctl,
 wl-clipboard.
 
+All keyboard input (type_text, press_combo, and the scroll() fallback)
+goes through ydotool, which injects raw evdev events via /dev/uinput --
+not wtype, which was the original choice here but turned out to be
+unreliable against XWayland clients (confirmed live: a Wine game and a
+plain xterm both received *a* keystroke per call -- hyprctl confirmed
+real focus, and wtype's own exit code was 0 -- but the wrong character,
+including empty/control bytes, arrived instead of what was sent). ydotool
+goes through the kernel uinput layer like a real keyboard device, so
+XWayland and native Wayland clients see it identically; the same test
+against both confirmed correct delivery. wtype's approach (a transient
+xkb keymap uploaded per call via the virtual-keyboard Wayland protocol)
+is the likely cause: XWayland appears not to always pick up each
+transient keymap swap, so it decodes key events against a stale mapping.
+mouse input (move_mouse/click) was already ydotool-based and unaffected.
+
 Scroll prefers wlrctl (real wlr-virtual-pointer axis events) when it's
-installed, and falls back to Page-Up/Page-Down keypresses via wtype when
+installed, and falls back to ydotool Page-Up/Page-Down keypresses when
 it isn't -- see scroll() below.
 
 Window-management dispatches (focus, workspace switching, move/resize,
@@ -31,6 +46,45 @@ SUPPORTS_FLOATING = True
 _CLICK_CODES = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
 _HAS_WLRCTL = shutil.which("wlrctl") is not None
 _LUA_DISPATCH_HINT = "hl.dispatch"
+
+# Linux evdev keycodes (see /usr/include/linux/input-event-codes.h), keyed
+# by lowercased xkbcommon-ish names -- the same vocabulary server.py's
+# key()/press_combo() already use. ydotool's `key` subcommand only takes
+# raw keycodes, not names, hence this table.
+_KEYCODES = {
+    "esc": 1, "escape": 1,
+    "1": 2, "2": 3, "3": 4, "4": 5, "5": 6,
+    "6": 7, "7": 8, "8": 9, "9": 10, "0": 11,
+    "-": 12, "=": 13, "backspace": 14, "tab": 15,
+    "q": 16, "w": 17, "e": 18, "r": 19, "t": 20,
+    "y": 21, "u": 22, "i": 23, "o": 24, "p": 25,
+    "[": 26, "]": 27, "return": 28, "enter": 28,
+    "ctrl": 29,
+    "a": 30, "s": 31, "d": 32, "f": 33, "g": 34,
+    "h": 35, "j": 36, "k": 37, "l": 38,
+    ";": 39, "'": 40, "`": 41,
+    "shift": 42,
+    "\\": 43,
+    "z": 44, "x": 45, "c": 46, "v": 47, "b": 48, "n": 49, "m": 50,
+    ",": 51, ".": 52, "/": 53,
+    "alt": 56, "space": 57, "capslock": 58,
+    "f1": 59, "f2": 60, "f3": 61, "f4": 62, "f5": 63,
+    "f6": 64, "f7": 65, "f8": 66, "f9": 67, "f10": 68,
+    "f11": 87, "f12": 88,
+    "home": 102, "up": 103, "prior": 104, "pageup": 104,
+    "left": 105, "right": 106,
+    "end": 107, "down": 108, "next": 109, "pagedown": 109,
+    "insert": 110, "delete": 111,
+    "altgr": 100,
+    "logo": 125, "super": 125,
+}
+
+
+def _keycode(name: str) -> int:
+    key = name.lower()
+    if key not in _KEYCODES:
+        raise ValueError(f"unknown key name: {name!r}")
+    return _KEYCODES[key]
 
 
 def _run(cmd: list[str], timeout: int = 10) -> subprocess.CompletedProcess:
@@ -166,7 +220,7 @@ def click(button: str = "left", double: bool = False) -> None:
 
 
 def type_text(text: str) -> None:
-    _require_ok(_run(["wtype", text]), "wtype")
+    _require_ok(_run(["ydotool", "type", text]), "ydotool type")
 
 
 def paste_text(text: str) -> None:
@@ -189,14 +243,13 @@ def paste_text(text: str) -> None:
 
 
 def press_combo(mods: list[str], target: str) -> None:
-    """mods/target use wtype/xkbcommon names: shift, ctrl, alt, logo, capslock, altgr."""
-    args = ["wtype"]
-    for m in mods:
-        args += ["-M", m]
-    args += ["-k", target]
-    for m in reversed(mods):
-        args += ["-m", m]
-    _require_ok(_run(args), "wtype key combo")
+    """mods/target use xkbcommon-ish names: shift, ctrl, alt, logo, capslock, altgr."""
+    mod_codes = [_keycode(m) for m in mods]
+    target_code = _keycode(target)
+    seq = [f"{c}:1" for c in mod_codes]
+    seq += [f"{target_code}:1", f"{target_code}:0"]
+    seq += [f"{c}:0" for c in reversed(mod_codes)]
+    _require_ok(_run(["ydotool", "key", *seq]), "ydotool key combo")
 
 
 def scroll(amount: int) -> None:
@@ -219,6 +272,9 @@ def scroll(amount: int) -> None:
         dy = -amount * 15
         _require_ok(_run(["wlrctl", "pointer", "scroll", str(dy), "0"]), "wlrctl pointer scroll")
         return
-    key_name = "Prior" if amount > 0 else "Next"  # xkb names for Page_Up/Page_Down
+    key_code = _keycode("prior") if amount > 0 else _keycode("next")
     for _ in range(abs(amount)):
-        _require_ok(_run(["wtype", "-k", key_name]), "wtype page-scroll fallback")
+        _require_ok(
+            _run(["ydotool", "key", f"{key_code}:1", f"{key_code}:0"]),
+            "ydotool page-scroll fallback",
+        )

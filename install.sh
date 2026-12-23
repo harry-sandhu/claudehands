@@ -26,7 +26,7 @@ need() {
 
 # --- 1. Dependency check -----------------------------------------------
 missing=()
-for bin in grim slurp ydotool wtype hyprctl uv; do
+for bin in grim slurp ydotool hyprctl wl-copy uv; do
     need "$bin" || missing+=("$bin")
 done
 
@@ -38,6 +38,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         for m in "${missing[@]}"; do
             case "$m" in
                 uv) pkgs+=("uv") ;;
+                wl-copy) pkgs+=("wl-clipboard") ;;
                 *) pkgs+=("$m") ;;
             esac
         done

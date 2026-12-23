@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Linux: keyboard input (`type_text`, `key`, and the Page-Up/Page-Down
+  scroll fallback) now goes through `ydotool` instead of `wtype`. Live
+  testing found `wtype` delivers the wrong character to XWayland clients
+  (confirmed against a Wine game and plain `xterm`: real focus confirmed
+  via `hyprctl`, `wtype` exited 0, but the wrong/empty byte arrived) while
+  working on native Wayland clients. `ydotool` was verified correct
+  against both. `install.sh` and the README's dependency list no longer
+  mention `wtype`; `wl-clipboard` (needed by `paste_text`) was added to
+  both instead.
+
 ### Added
 - Fuller desktop control on Linux/Hyprland: `switch_workspace`,
   `set_window_workspace`, `toggle_floating`, `move_window`,
