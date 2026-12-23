@@ -47,6 +47,9 @@ tool names and arguments work on both.
   (Linux/Hyprland only)
 - `move_mouse(x, y)` / `click(button, double)` / `click_at(x, y, button, double)`
   — mouse control
+- `drag(x1, y1, x2, y2, button, steps)` — press, move through `steps`
+  intermediate positions, then release; for drag-and-drop, sliders, canvas
+  drawing, or drag-selecting text
 - `type_text(text)` / `key(combo)` — keyboard input via simulated
   keystrokes
 - `paste_text(text)` — set the clipboard and paste (`ctrl+v`) instead of

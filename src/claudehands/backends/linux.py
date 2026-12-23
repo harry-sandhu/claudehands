@@ -36,6 +36,7 @@ Lua-dispatch builds.
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 SUPPORTS_SCROLL = True
@@ -44,6 +45,13 @@ SUPPORTS_WORKSPACES = True
 SUPPORTS_FLOATING = True
 
 _CLICK_CODES = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
+# ydotool click's byte is a bitmask: 0x40 = press, 0x80 = release, with the
+# button index (0=left, 1=right, 2=middle) in the low bits -- _CLICK_CODES
+# above is press|release (0xC0 + index) for a plain click; drag() needs the
+# press and release halves separately so the button can stay held across
+# intermediate mousemoves.
+_CLICK_DOWN_CODES = {"left": "0x40", "right": "0x41", "middle": "0x42"}
+_CLICK_UP_CODES = {"left": "0x80", "right": "0x81", "middle": "0x82"}
 _HAS_WLRCTL = shutil.which("wlrctl") is not None
 _LUA_DISPATCH_HINT = "hl.dispatch"
 
@@ -217,6 +225,24 @@ def click(button: str = "left", double: bool = False) -> None:
     clicks = 2 if double else 1
     for _ in range(clicks):
         _require_ok(_run(["ydotool", "click", _CLICK_CODES[button]]), "ydotool click")
+
+
+def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 10) -> None:
+    """Press `button` at (x1, y1), move in `steps` increments to (x2, y2),
+    then release. The intermediate moves (not just a teleport) matter --
+    many apps (drag-and-drop targets, sliders, canvases) only recognize a
+    drag if they see the pointer actually travel, not jump."""
+    if button not in _CLICK_DOWN_CODES:
+        raise ValueError(f"button must be one of {list(_CLICK_DOWN_CODES)}")
+    move_mouse(x1, y1)
+    _require_ok(_run(["ydotool", "click", _CLICK_DOWN_CODES[button]]), "ydotool mousedown")
+    steps = max(1, steps)
+    for i in range(1, steps + 1):
+        x = round(x1 + (x2 - x1) * i / steps)
+        y = round(y1 + (y2 - y1) * i / steps)
+        _require_ok(_run(["ydotool", "mousemove", "-a", str(x), str(y)]), "ydotool mousemove")
+        time.sleep(0.02)
+    _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
 
 
 def type_text(text: str) -> None:

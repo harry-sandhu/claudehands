@@ -127,6 +127,16 @@ def click(button: str = "left", double: bool = False) -> None:
     pyautogui.click(button=button, clicks=2 if double else 1)
 
 
+def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 10) -> None:
+    """Press `button` at (x1, y1), drag to (x2, y2), then release.
+    pyautogui.dragTo already moves in intermediate steps internally (via its
+    `duration`), which most drag targets need to see rather than a teleport."""
+    if button not in _CLICK_BUTTONS:
+        raise ValueError(f"button must be one of {sorted(_CLICK_BUTTONS)}")
+    pyautogui.moveTo(x1, y1)
+    pyautogui.dragTo(x2, y2, duration=max(0.1, steps * 0.02), button=button)
+
+
 def type_text(text: str) -> None:
     pyautogui.write(text)
 

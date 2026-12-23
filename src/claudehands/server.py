@@ -84,6 +84,18 @@ def click_at(x: int, y: int, button: str = "left", double: bool = False) -> str:
 
 
 @mcp.tool()
+def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 10) -> str:
+    """Press `button` at (x1, y1), drag to (x2, y2) through intermediate
+    mouse movements, then release. Use for drag-and-drop, sliders, canvas
+    drawing, or text selection by dragging. `steps` controls how many
+    intermediate positions the pointer passes through (more = smoother,
+    slower); most targets only recognize a drag if the pointer visibly
+    travels rather than teleporting."""
+    _backend.drag(x1, y1, x2, y2, button, steps)
+    return f"dragged {button} from {x1},{y1} to {x2},{y2}"
+
+
+@mcp.tool()
 def type_text(text: str) -> str:
     """Type a string of text via simulated keystrokes."""
     _backend.type_text(text)
