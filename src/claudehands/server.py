@@ -4,6 +4,8 @@ Windows). See backends/linux.py and backends/windows.py for the actual
 OS calls."""
 
 import base64
+import json
+import time
 
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ImageContent
@@ -14,12 +16,82 @@ mcp = MCPServer("claudehands")
 _backend = get_backend()
 
 
+def _parse_combo(combo: str) -> tuple[list[str], str]:
+    parts = [p.strip() for p in combo.split("+") if p.strip()]
+    if not parts:
+        raise ValueError("empty key combo")
+    *mods, target = parts
+    return mods, target
+
+
 @mcp.tool()
-def screenshot(region: bool = False) -> ImageContent:
-    """Capture the screen. If region=True, interactively select a region
+def screenshot(region: bool = False, window: str | None = None) -> ImageContent:
+    """Capture the screen. If window is given (an address from
+    list_windows/active_window), captures just that window instead of the
+    whole screen -- takes precedence over region if both are passed. If
+    region=True (and window isn't given), interactively select a region
     first (only supported on the Linux/Wayland backend; raises on Windows)."""
-    data = base64.b64encode(_backend.screenshot(region=region)).decode("ascii")
+    data = base64.b64encode(_backend.screenshot(region=region, window=window)).decode("ascii")
     return ImageContent(type="image", data=data, mimeType="image/png")
+
+
+@mcp.tool()
+def wait(seconds: float) -> str:
+    """Pause for `seconds` before the next tool call. For pacing chained UI
+    actions (e.g. open a menu, wait for its animation, then click) without
+    guessing at timing via unrelated calls."""
+    time.sleep(seconds)
+    return f"waited {seconds}s"
+
+
+@mcp.tool()
+def find_window(title_contains: str | None = None, class_contains: str | None = None) -> str:
+    """Find windows by a case-insensitive substring of their title and/or
+    class, without having to parse list_windows()'s full JSON yourself.
+    Returns a JSON list of matches (same shape as list_windows())."""
+    if title_contains is None and class_contains is None:
+        raise ValueError("pass at least one of title_contains, class_contains")
+    windows = json.loads(_backend.list_windows())
+    matches = []
+    for w in windows:
+        if title_contains is not None and title_contains.lower() not in w.get("title", "").lower():
+            continue
+        if class_contains is not None and class_contains.lower() not in w.get("class", "").lower():
+            continue
+        matches.append(w)
+    return json.dumps(matches)
+
+
+@mcp.tool()
+def wait_for_window(
+    title_contains: str | None = None,
+    class_contains: str | None = None,
+    closed: bool = False,
+    timeout: float = 10.0,
+    poll_interval: float = 0.5,
+) -> str:
+    """Poll list_windows() until a window matching title_contains/
+    class_contains appears (closed=False, the default) or disappears
+    (closed=True), or `timeout` seconds pass. Returns the matching window's
+    JSON (appear case) or "closed" (closed case); raises TimeoutError if
+    the condition is never met. Avoids writing an ad-hoc polling loop
+    around find_window() yourself."""
+    if title_contains is None and class_contains is None:
+        raise ValueError("pass at least one of title_contains, class_contains")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        matches = json.loads(find_window(title_contains, class_contains))
+        if closed:
+            if not matches:
+                return "closed"
+        elif matches:
+            return json.dumps(matches[0])
+        time.sleep(poll_interval)
+    raise TimeoutError(
+        f"timed out after {timeout}s waiting for window to "
+        f"{'close' if closed else 'appear'} (title_contains={title_contains!r}, "
+        f"class_contains={class_contains!r})"
+    )
 
 
 @mcp.tool()
@@ -47,6 +119,32 @@ def close_window(address: str) -> str:
 
 
 @mcp.tool()
+def minimize_window(address: str) -> str:
+    """Minimize a window out of sight. Use restore_window() to bring it
+    back. On Linux/Hyprland (no native minimize concept) this moves the
+    window to a special workspace; on Windows it's a real SW_MINIMIZE."""
+    return _backend.minimize_window(address)
+
+
+@mcp.tool()
+def maximize_window(address: str) -> str:
+    """Maximize a window. On Windows this is idempotent (maximizing an
+    already-maximized window is a no-op). On Linux/Hyprland this TOGGLES
+    (Hyprland's fullscreen dispatch has no separate "maximize" vs "un-
+    maximize" -- calling this twice un-maximizes); use restore_window() or
+    call this again to undo."""
+    return _backend.maximize_window(address)
+
+
+@mcp.tool()
+def restore_window(address: str) -> str:
+    """Undo minimize_window() or maximize_window(). On Linux/Hyprland,
+    moves the window back to the currently active workspace. On Windows,
+    a real SW_RESTORE."""
+    return _backend.restore_window(address)
+
+
+@mcp.tool()
 def move_window(address: str, x: int, y: int) -> str:
     """Move a window to absolute screen coordinates (x, y). On Linux/Hyprland
     this only has a visible effect on a floating window -- use toggle_floating
@@ -63,6 +161,14 @@ def resize_window(address: str, width: int, height: int) -> str:
 
 
 @mcp.tool()
+def get_mouse_position() -> str:
+    """Return the cursor's current absolute screen coordinates as "x,y" --
+    e.g. to verify a move_mouse/drag actually landed where requested."""
+    x, y = _backend.get_mouse_position()
+    return f"{x},{y}"
+
+
+@mcp.tool()
 def move_mouse(x: int, y: int) -> str:
     """Move the mouse cursor to absolute screen coordinates (x, y)."""
     _backend.move_mouse(x, y)
@@ -70,17 +176,22 @@ def move_mouse(x: int, y: int) -> str:
 
 
 @mcp.tool()
-def click(button: str = "left", double: bool = False) -> str:
-    """Click the mouse at its current position. button: 'left', 'right', or 'middle'."""
-    _backend.click(button, double)
-    return f"{'double-' if double else ''}clicked {button}"
+def click(button: str = "left", double: bool = False, clicks: int = 1) -> str:
+    """Click the mouse at its current position. button: 'left', 'right', or
+    'middle'. double=True is shorthand for clicks=2 (kept for backward
+    compatibility); pass clicks=3 for a triple-click (e.g. select a whole
+    line/paragraph in most editors). If both are given, whichever asks for
+    more clicks wins."""
+    n = max(clicks, 2) if double else clicks
+    _backend.click(button, n)
+    return f"clicked {button} x{n}"
 
 
 @mcp.tool()
-def click_at(x: int, y: int, button: str = "left", double: bool = False) -> str:
+def click_at(x: int, y: int, button: str = "left", double: bool = False, clicks: int = 1) -> str:
     """Move the mouse to (x, y) and click there. Convenience wrapper over move_mouse + click."""
     move_mouse(x, y)
-    return click(button, double)
+    return click(button, double, clicks)
 
 
 @mcp.tool()
@@ -113,26 +224,62 @@ def paste_text(text: str) -> str:
 
 
 @mcp.tool()
+def get_clipboard() -> str:
+    """Read the current clipboard contents as text. Returns an empty
+    string if the clipboard is empty or doesn't hold text."""
+    return _backend.get_clipboard()
+
+
+@mcp.tool()
 def key(combo: str) -> str:
     """Press a key or key combo, e.g. 'ctrl+s', 'alt+Tab', 'Return', 'Escape'.
     Modifier names: shift, ctrl, alt, logo (super/win), capslock, altgr.
     The last '+'-separated part is the key; everything before it is held as
     a modifier. Names are translated per-backend; common ones (Return,
     Escape, Tab, arrow keys, f1-f12, single characters) work on both."""
-    parts = [p.strip() for p in combo.split("+") if p.strip()]
-    if not parts:
-        raise ValueError("empty key combo")
-    *mods, target = parts
+    mods, target = _parse_combo(combo)
     _backend.press_combo(mods, target)
     return f"pressed {combo}"
 
 
+@mcp.tool()
+def key_down(combo: str) -> str:
+    """Press and hold a key or key combo without releasing it -- e.g. to
+    hold an arrow key while taking a screenshot to capture continuous,
+    held-key-driven behavior (a game's movement, a slider drag via
+    keyboard, etc.). Pair with key_up() using the same combo string to
+    release; forgetting to call key_up() leaves the key held for the rest
+    of the session."""
+    mods, target = _parse_combo(combo)
+    _backend.key_down(mods, target)
+    return f"holding {combo}"
+
+
+@mcp.tool()
+def key_up(combo: str) -> str:
+    """Release a key or key combo previously held with key_down(). Pass the
+    same combo string."""
+    mods, target = _parse_combo(combo)
+    _backend.key_up(mods, target)
+    return f"released {combo}"
+
+
 if getattr(_backend, "SUPPORTS_SCROLL", False):
     @mcp.tool()
-    def scroll(amount: int) -> str:
-        """Scroll the mouse wheel. Positive scrolls up, negative scrolls down."""
-        _backend.scroll(amount)
-        return f"scrolled {amount}"
+    def scroll(amount: int, horizontal: bool = False) -> str:
+        """Scroll the mouse wheel wherever the cursor currently is. Positive
+        scrolls up (or right if horizontal=True), negative scrolls down (or
+        left)."""
+        _backend.scroll(amount, horizontal)
+        return f"scrolled {amount}{' horizontally' if horizontal else ''}"
+
+    @mcp.tool()
+    def scroll_at(x: int, y: int, amount: int, horizontal: bool = False) -> str:
+        """Move the mouse to (x, y) and scroll there. Convenience wrapper
+        over move_mouse + scroll, for targeting a specific scrollable area
+        without a separate move_mouse call first."""
+        move_mouse(x, y)
+        return scroll(amount, horizontal)
 
 
 if getattr(_backend, "SUPPORTS_WORKSPACES", False):
@@ -150,6 +297,12 @@ if getattr(_backend, "SUPPORTS_WORKSPACES", False):
         and to restore it (move back to a normal workspace number).
         Linux/Hyprland only."""
         return _backend.set_window_workspace(address, workspace)
+
+    @mcp.tool()
+    def list_workspaces() -> str:
+        """List all workspaces (id, name, window count, monitor) as a JSON
+        string. Linux/Hyprland only."""
+        return _backend.list_workspaces()
 
 
 if getattr(_backend, "SUPPORTS_FLOATING", False):

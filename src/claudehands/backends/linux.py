@@ -122,12 +122,23 @@ def _dispatch(mainline_args: list[str], lua_call: str, action: str) -> str:
     return result.stdout.strip() or "ok"
 
 
-def screenshot(region: bool = False) -> bytes:
+def screenshot(region: bool = False, window: str | None = None) -> bytes:
+    """Capture the screen. `window`, if given, captures just that window's
+    geometry (from `hyprctl clients -j`) instead of the whole output --
+    takes precedence over `region` if both are passed."""
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
         path = Path(f.name)
     try:
         cmd = ["grim"]
-        if region:
+        if window is not None:
+            clients = json.loads(_run(["hyprctl", "clients", "-j"]).stdout)
+            match = next((c for c in clients if c["address"] == window), None)
+            if match is None:
+                raise ValueError(f"no window with address {window!r}")
+            x, y = match["at"]
+            w, h = match["size"]
+            cmd += ["-g", f"{x},{y} {w}x{h}"]
+        elif region:
             slurp_result = _run(["slurp"])
             _require_ok(slurp_result, "slurp region selection")
             cmd += ["-g", slurp_result.stdout.strip()]
@@ -216,6 +227,45 @@ def close_window(address: str) -> str:
     )
 
 
+def list_workspaces() -> str:
+    result = _run(["hyprctl", "workspaces", "-j"])
+    _require_ok(result, "hyprctl workspaces")
+    return result.stdout
+
+
+def minimize_window(address: str) -> str:
+    """Move a window to a special workspace, out of sight. Hyprland has no
+    native minimize concept; this is the standard workaround. Use
+    restore_window() to bring it back."""
+    return set_window_workspace(address, "special:minimized")
+
+
+def restore_window(address: str) -> str:
+    """Undo minimize_window(): move the window back onto the currently
+    active workspace."""
+    workspace_id = _focused_monitor()["activeWorkspace"]["id"]
+    return set_window_workspace(address, str(workspace_id))
+
+
+def maximize_window(address: str) -> str:
+    """Maximize a window (Hyprland's `fullscreen` dispatch, mode 1 --
+    "maximize", as distinct from mode 2's true fullscreen). Verified live:
+    toggles `fullscreen` in `hyprctl activewindow -j` on the focused
+    window on this machine's Lua-dispatch build.
+
+    Unlike Windows' SW_MAXIMIZE (idempotent -- maximizing an already-
+    maximized window is a no-op), this dispatch TOGGLES: calling it twice
+    un-maximizes. Call restore_window() or this function again to undo,
+    not a second maximize_window() expecting it to stay maximized.
+    """
+    focus_window(address)
+    return _dispatch(
+        ["fullscreen", "1"],
+        "hl.dsp.window.fullscreen({mode=1})",
+        "hyprctl fullscreen",
+    )
+
+
 _ydotool_scale: tuple[float, float] | None = None
 
 
@@ -268,6 +318,10 @@ def _calibrate_ydotool_scale() -> tuple[float, float]:
     return _ydotool_scale
 
 
+def get_mouse_position() -> tuple[int, int]:
+    return _cursorpos()
+
+
 def move_mouse(x: int, y: int) -> None:
     """Move the cursor to (x, y).
 
@@ -307,10 +361,11 @@ def move_mouse(x: int, y: int) -> None:
         )
 
 
-def click(button: str = "left", double: bool = False) -> None:
+def click(button: str = "left", clicks: int = 1) -> None:
     if button not in _CLICK_CODES:
         raise ValueError(f"button must be one of {list(_CLICK_CODES)}")
-    clicks = 2 if double else 1
+    if clicks < 1:
+        raise ValueError("clicks must be >= 1")
     for _ in range(clicks):
         _require_ok(_run(["ydotool", "click", _CLICK_CODES[button]]), "ydotool click")
 
@@ -371,8 +426,42 @@ def press_combo(mods: list[str], target: str) -> None:
     _require_ok(_run(["ydotool", "key", *seq]), "ydotool key combo")
 
 
-def scroll(amount: int) -> None:
-    """Positive scrolls up, negative scrolls down.
+def key_down(mods: list[str], target: str) -> None:
+    """Press `target` (and hold `mods`) down without releasing. Pair with
+    key_up() using the same arguments to release. For holding a key across
+    other actions -- e.g. holding an arrow key while taking a screenshot to
+    capture continuous/held-key-driven behavior (this is exactly what an
+    earlier manual workaround via raw shell ydotool calls was for, before
+    this pair of tools existed)."""
+    mod_codes = [_keycode(m) for m in mods]
+    target_code = _keycode(target)
+    seq = [f"{c}:1" for c in mod_codes] + [f"{target_code}:1"]
+    _require_ok(_run(["ydotool", "key", *seq]), "ydotool key down")
+
+
+def key_up(mods: list[str], target: str) -> None:
+    """Release a key/combo previously held with key_down(). Pass the same
+    mods/target."""
+    mod_codes = [_keycode(m) for m in mods]
+    target_code = _keycode(target)
+    seq = [f"{target_code}:0"] + [f"{c}:0" for c in reversed(mod_codes)]
+    _require_ok(_run(["ydotool", "key", *seq]), "ydotool key up")
+
+
+def get_clipboard() -> str:
+    """Read the current clipboard contents as text. Returns an empty
+    string if the clipboard is empty (wl-paste exits non-zero in that
+    case, which would otherwise look like a real error)."""
+    result = _run(["wl-paste", "--no-newline"])
+    if result.returncode != 0:
+        return ""
+    return result.stdout
+
+
+def scroll(amount: int, horizontal: bool = False) -> None:
+    """Positive scrolls up (or right, if horizontal), negative scrolls down
+    (or left). Scrolls wherever the mouse cursor currently is -- move_mouse
+    first to target a specific scrollable area.
 
     Prefers wlrctl (sends a real axis event over wlr-virtual-pointer; not in
     official Arch repos, but on the AUR: `yay -S wlrctl`). The scroll-unit-
@@ -380,12 +469,28 @@ def scroll(amount: int) -> None:
     convention are both best-effort and not independently verified against a
     real app -- if it scrolls the wrong way or too far/little, adjust here.
 
-    Without wlrctl, falls back to Page-Up/Page-Down keypresses, which pages
-    focused text/list/web content but isn't a real wheel event -- it won't
-    do anything in an app that only reacts to scroll (e.g. some canvases),
-    and it moves a full page per unit of `amount`, not a wheel notch.
+    Without wlrctl, vertical falls back to Page-Up/Page-Down keypresses,
+    and horizontal falls back to Left/Right arrow keypresses -- neither is
+    a real wheel event, so this won't do anything in an app that only
+    reacts to actual scroll input (e.g. some canvases), and it moves a
+    full page/character per unit of `amount`, not a wheel notch.
     """
     if amount == 0:
+        return
+    if horizontal:
+        if _HAS_WLRCTL:
+            dx = amount * 15
+            _require_ok(
+                _run(["wlrctl", "pointer", "scroll", "0", str(dx)]),
+                "wlrctl pointer scroll (horizontal)",
+            )
+            return
+        key_code = _keycode("right") if amount > 0 else _keycode("left")
+        for _ in range(abs(amount)):
+            _require_ok(
+                _run(["ydotool", "key", f"{key_code}:1", f"{key_code}:0"]),
+                "ydotool horizontal-scroll fallback",
+            )
         return
     if _HAS_WLRCTL:
         dy = -amount * 15

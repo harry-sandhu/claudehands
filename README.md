@@ -24,11 +24,25 @@ tool names and arguments work on both.
 
 ## Tools it exposes
 
-- `screenshot(region=False)` — capture the screen (region selection is
-  Linux-only, via `slurp`)
+- `screenshot(region=False, window=None)` — capture the screen, or just one
+  window's current geometry if `window` (an address) is given (region
+  selection is Linux-only, via `slurp`)
 - `list_windows()` / `active_window()` / `focus_window(address)` — window
   introspection and focus
+- `find_window(title_contains=None, class_contains=None)` — filter
+  `list_windows()` by a case-insensitive substring match, instead of
+  parsing its JSON yourself
+- `wait_for_window(title_contains=None, class_contains=None, closed=False, timeout=10.0)`
+  — poll until a matching window appears (or, with `closed=True`,
+  disappears), or raise `TimeoutError`
 - `close_window(address)` — close a window
+- `minimize_window(address)` / `maximize_window(address)` / `restore_window(address)`
+  — first-class window-state tools. On Linux/Hyprland, minimize moves the
+  window to a special workspace (there's no native minimize concept) and
+  maximize *toggles* Hyprland's fullscreen dispatch (calling it twice
+  un-maximizes — there's no separate un-maximize dispatch); on Windows
+  these are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE` calls, and
+  maximize is idempotent there.
 - `move_window(address, x, y)` / `resize_window(address, width, height)` —
   reposition/resize a window. On Linux/Hyprland these only have a visible
   effect on a *floating* window (see `toggle_floating` below) — this
@@ -42,25 +56,36 @@ tool names and arguments work on both.
   special-workspace name (`"special:foo"`) (Linux/Hyprland only — Windows
   has no equivalent exposed via `pywin32`)
 - `set_window_workspace(address, workspace)` — move a window to a
-  workspace without following it there; combine with `switch_workspace`
-  to build "minimize" (move to e.g. `"special:minimized"`) and "restore"
-  (Linux/Hyprland only)
-- `move_mouse(x, y)` / `click(button, double)` / `click_at(x, y, button, double)`
-  — mouse control
+  workspace without following it there (Linux/Hyprland only)
+- `list_workspaces()` — list all workspaces as JSON (Linux/Hyprland only)
+- `get_mouse_position()` — the cursor's current absolute coordinates, e.g.
+  to verify a `move_mouse`/`drag` actually landed where requested
+- `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`
+  — mouse control; `clicks` (default 1) supports triple-click and beyond,
+  `double` is kept as shorthand for `clicks=2`
 - `drag(x1, y1, x2, y2, button, steps)` — press, move through `steps`
   intermediate positions, then release; for drag-and-drop, sliders, canvas
   drawing, or drag-selecting text
 - `type_text(text)` / `key(combo)` — keyboard input via simulated
   keystrokes
+- `key_down(combo)` / `key_up(combo)` — press and hold a key/combo without
+  releasing it (e.g. to hold an arrow key while screenshotting continuous,
+  held-key-driven behavior), then release it later with the same combo
+  string
 - `paste_text(text)` — set the clipboard and paste (`ctrl+v`) instead of
   typing keystroke-by-keystroke; faster and more reliable for long text or
   special characters, but overwrites the current clipboard and won't work
   in fields that block paste (e.g. some password fields)
-- `scroll(amount)` — mouse wheel. On Windows, via `pyautogui`. On Linux,
-  real wheel events via `wlrctl` if it's installed (AUR, not in official
-  Arch repos: `yay -S wlrctl`); otherwise falls back to Page-Up/Page-Down
-  keypresses, which pages content but isn't a true wheel event — see
-  Known limitations.
+- `get_clipboard()` — read the current clipboard contents as text
+- `wait(seconds)` — pause before the next tool call, for pacing chained UI
+  actions
+- `scroll(amount, horizontal=False)` / `scroll_at(x, y, amount, horizontal=False)`
+  — mouse wheel, vertical or horizontal, at the current position or at
+  `(x, y)`. On Windows, via `pyautogui`. On Linux, real wheel events via
+  `wlrctl` if it's installed (AUR, not in official Arch repos:
+  `yay -S wlrctl`); otherwise falls back to Page-Up/Page-Down (vertical)
+  or Left/Right-arrow (horizontal) keypresses, which move focused
+  content but aren't true wheel events — see Known limitations.
 
 ## Install
 

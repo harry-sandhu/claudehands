@@ -47,6 +47,34 @@ All notable changes to this project are documented in this file.
   both instead.
 
 ### Added
+- Gap-filling tools identified by an 8-agent necessity/gap audit, on both
+  backends unless noted:
+  - `minimize_window`, `maximize_window`, `restore_window` — first-class
+    window-state tools (previously only buildable on Linux by combining
+    `switch_workspace`/`set_window_workspace`, and missing entirely on
+    Windows). Verified live on Linux: minimizing moves the window to
+    `special:minimized` and restoring brings it back to its original
+    workspace.
+  - `key_down(combo)` / `key_up(combo)` — hold a key/combo without an
+    immediate release, instead of only the atomic press-release `key()`
+    allowed.
+  - `get_mouse_position()` — read back the cursor's current coordinates.
+  - `get_clipboard()` — read clipboard text (previously write-only via
+    `paste_text`).
+  - `wait(seconds)` — pause between chained tool calls.
+  - `find_window(title_contains, class_contains)` / `wait_for_window(...)`
+    — filter/poll for a window by title or class substring, instead of
+    parsing `list_windows()` JSON by hand every time.
+  - `screenshot(window=...)` — capture just one window instead of the
+    whole screen.
+  - `scroll`/`scroll_at` gain `horizontal` support (Left/Right-arrow
+    fallback on Linux without `wlrctl`, `pyautogui.hscroll` on Windows);
+    `scroll_at(x, y, amount, horizontal)` moves the mouse first so you
+    don't need a separate `move_mouse` call.
+  - `click`/`click_at` gain a `clicks` parameter (default 1) for
+    triple-click and beyond; `double` is kept working as shorthand for
+    `clicks=2`.
+  - `list_workspaces()` (Linux/Hyprland only).
 - `drag(x1, y1, x2, y2, button, steps)` on both backends: press, move
   through intermediate positions, release. For drag-and-drop, sliders,
   canvas drawing, and drag-selecting text.
