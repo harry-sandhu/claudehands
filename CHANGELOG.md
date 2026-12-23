@@ -91,7 +91,98 @@ All notable changes to this project are documented in this file.
 
 First tagged release. Everything below accumulated during initial
 development; nothing before this point was ever released as a version
-other than `master`.
+other than `master`. Entries are grouped by type (Added/Changed/Fixed)
+rather than by which review round found them, newest first within each
+group.
+
+### Added
+- `release_all_keys()`: a recovery tool that releases every key/combo
+  still held via `key_down()` that hasn't been matched with a `key_up()`
+  yet. For when a session gets interrupted mid-hold and a key would
+  otherwise stay stuck down for the rest of the desktop session.
+- `scroll()`/`scroll_at()` and `screenshot()`/`move_mouse()` docstrings
+  now note that scroll-amount units and multi-monitor coordinates can be
+  environment/DPI-dependent, so a caller knows to sanity-check rather
+  than assume a fixed scale.
+- Test coverage for previously-untested passthroughs: `active_window`,
+  `close_window`, `focus_window`, `minimize/maximize/restore_window`,
+  `move_window`, `resize_window`, `drag`, `type_text`, `get_clipboard`,
+  `screenshot` (server.py), and `list_windows`/`active_window`/
+  `close_window`/`move_window`/`resize_window`/`focus_window` (the
+  Windows backend).
+- A pytest unit test suite (`tests/`) covering both backends' pure logic
+  (argument building, validation, fallback behavior, calibration caching,
+  stepping) and server.py's tool-level composition, plus a `test` CI
+  workflow that runs it on every push/PR touching `src/`, `tests/`, or
+  `pyproject.toml`. Everything is driven by monkeypatching the single
+  subprocess choke point (`linux._run`) or the relevant `pyautogui`/
+  `pywin32` calls (the latter stubbed into `sys.modules` for CI, which
+  doesn't have real Windows APIs), so none of it needs a real compositor,
+  `ydotoold`, or Windows to run. Addresses the single biggest gap flagged
+  by an independent code-quality review: zero automated tests/Python CI
+  up to this point.
+- `paste_text(text, shortcut="ctrl+v")` (both backends, plus the matching
+  `mods`/`target` parameters on the underlying backend functions): lets
+  the paste keystroke itself be overridden, for apps (e.g. some terminal
+  emulators) where plain ctrl+v already means something else.
+- Gap-filling tools identified by an 8-agent necessity/gap audit, on both
+  backends unless noted:
+  - `minimize_window`, `maximize_window`, `restore_window` — first-class
+    window-state tools (previously only buildable on Linux by combining
+    `switch_workspace`/`set_window_workspace`, and missing entirely on
+    Windows). Verified live on Linux: minimizing moves the window to
+    `special:minimized` and restoring brings it back to its original
+    workspace.
+  - `key_down(combo)` / `key_up(combo)` — hold a key/combo without an
+    immediate release, instead of only the atomic press-release `key()`
+    allowed.
+  - `get_mouse_position()` — read back the cursor's current coordinates.
+  - `get_clipboard()` — read clipboard text (previously write-only via
+    `paste_text`).
+  - `wait(seconds)` — pause between chained tool calls.
+  - `find_window(title_contains, class_contains)` / `wait_for_window(...)`
+    — filter/poll for a window by title or class substring, instead of
+    parsing `list_windows()` JSON by hand every time.
+  - `screenshot(window=...)` — capture just one window instead of the
+    whole screen.
+  - `scroll`/`scroll_at` gain `horizontal` support (Left/Right-arrow
+    fallback on Linux without `wlrctl`, `pyautogui.hscroll` on Windows);
+    `scroll_at(x, y, amount, horizontal)` moves the mouse first so you
+    don't need a separate `move_mouse` call.
+  - `click`/`click_at` gain a `clicks` parameter (default 1) for
+    triple-click and beyond; `double` is kept working as shorthand for
+    `clicks=2`.
+  - `list_workspaces()` (Linux/Hyprland only).
+- `drag(x1, y1, x2, y2, button, steps)` on both backends: press, move
+  through intermediate positions, release. For drag-and-drop, sliders,
+  canvas drawing, and drag-selecting text.
+- Fuller desktop control on Linux/Hyprland: `switch_workspace`,
+  `set_window_workspace`, `toggle_floating`, `move_window`,
+  `resize_window`, `close_window`, and clipboard-based `paste_text`.
+  All verified live against real windows, including the Lua-dispatch
+  fallback this machine's Hyprland build needs for every one of the
+  new window-management calls.
+- `close_window`, `move_window`, `resize_window`, and `paste_text` on
+  Windows too (untested on real Windows, like the rest of that backend).
+- `CHANGELOG.md`.
+- `CODEOWNERS`.
+- `CONTRIBUTING.md`.
+- MIT license.
+- ShellCheck CI for `install.sh`, with a lint status badge in the README.
+- Scroll support on Linux, via `wlrctl` where available, falling back to
+  Page-Up/Page-Down keypresses otherwise. Verified against a real app.
+- Windows backend (`pyautogui` + `pywin32`). Untested on real Windows.
+- One-command installer script (`install.sh`) for Linux.
+- Initial release: Wayland/Hyprland desktop-control MCP server, using
+  `grim`/`slurp`, `ydotool`, `wtype`, and `hyprctl` to give Claude Code
+  screenshot, window, mouse, and keyboard control on Linux/Wayland.
+
+### Changed
+- `drag()`'s waypoint-stepping math (computing the intermediate points
+  between the start and end position) was duplicated verbatim between
+  the Linux and Windows backends, with nothing enforcing they stay in
+  sync. Extracted into a shared `backends/_common.py` helper used by
+  both.
 
 ### Fixed
 - Found via the same 5-agent review, a second pass addressing the
@@ -145,48 +236,6 @@ other than `master`.
     Windows' foreground-lock restriction. Now checks that call's own BOOL
     return value and reports honestly when the window was shown but may
     not have actually gained focus, instead of a blanket false positive.
-
-### Added
-- `release_all_keys()`: a recovery tool that releases every key/combo
-  still held via `key_down()` that hasn't been matched with a `key_up()`
-  yet. For when a session gets interrupted mid-hold and a key would
-  otherwise stay stuck down for the rest of the desktop session.
-- `scroll()`/`scroll_at()` and `screenshot()`/`move_mouse()` docstrings
-  now note that scroll-amount units and multi-monitor coordinates can be
-  environment/DPI-dependent, so a caller knows to sanity-check rather
-  than assume a fixed scale.
-- Test coverage for previously-untested passthroughs: `active_window`,
-  `close_window`, `focus_window`, `minimize/maximize/restore_window`,
-  `move_window`, `resize_window`, `drag`, `type_text`, `get_clipboard`,
-  `screenshot` (server.py), and `list_windows`/`active_window`/
-  `close_window`/`move_window`/`resize_window`/`focus_window` (the
-  Windows backend).
-
-### Changed
-- `drag()`'s waypoint-stepping math (computing the intermediate points
-  between the start and end position) was duplicated verbatim between
-  the Linux and Windows backends, with nothing enforcing they stay in
-  sync. Extracted into a shared `backends/_common.py` helper used by
-  both.
-
-### Added
-- A pytest unit test suite (`tests/`) covering both backends' pure logic
-  (argument building, validation, fallback behavior, calibration caching,
-  stepping) and server.py's tool-level composition, plus a `test` CI
-  workflow that runs it on every push/PR touching `src/`, `tests/`, or
-  `pyproject.toml`. Everything is driven by monkeypatching the single
-  subprocess choke point (`linux._run`) or the relevant `pyautogui`/
-  `pywin32` calls (the latter stubbed into `sys.modules` for CI, which
-  doesn't have real Windows APIs), so none of it needs a real compositor,
-  `ydotoold`, or Windows to run. Addresses the single biggest gap flagged
-  by an independent code-quality review: zero automated tests/Python CI
-  up to this point.
-- `paste_text(text, shortcut="ctrl+v")` (both backends, plus the matching
-  `mods`/`target` parameters on the underlying backend functions): lets
-  the paste keystroke itself be overridden, for apps (e.g. some terminal
-  emulators) where plain ctrl+v already means something else.
-
-### Fixed
 - Found via a follow-up pass addressing lower-priority findings an earlier
   review round had logged but not yet acted on:
   - Linux: the comma-injection guard added to `set_window_workspace`
@@ -270,56 +319,3 @@ other than `master`.
   against both. `install.sh` and the README's dependency list no longer
   mention `wtype`; `wl-clipboard` (needed by `paste_text`) was added to
   both instead.
-
-### Added
-- Gap-filling tools identified by an 8-agent necessity/gap audit, on both
-  backends unless noted:
-  - `minimize_window`, `maximize_window`, `restore_window` — first-class
-    window-state tools (previously only buildable on Linux by combining
-    `switch_workspace`/`set_window_workspace`, and missing entirely on
-    Windows). Verified live on Linux: minimizing moves the window to
-    `special:minimized` and restoring brings it back to its original
-    workspace.
-  - `key_down(combo)` / `key_up(combo)` — hold a key/combo without an
-    immediate release, instead of only the atomic press-release `key()`
-    allowed.
-  - `get_mouse_position()` — read back the cursor's current coordinates.
-  - `get_clipboard()` — read clipboard text (previously write-only via
-    `paste_text`).
-  - `wait(seconds)` — pause between chained tool calls.
-  - `find_window(title_contains, class_contains)` / `wait_for_window(...)`
-    — filter/poll for a window by title or class substring, instead of
-    parsing `list_windows()` JSON by hand every time.
-  - `screenshot(window=...)` — capture just one window instead of the
-    whole screen.
-  - `scroll`/`scroll_at` gain `horizontal` support (Left/Right-arrow
-    fallback on Linux without `wlrctl`, `pyautogui.hscroll` on Windows);
-    `scroll_at(x, y, amount, horizontal)` moves the mouse first so you
-    don't need a separate `move_mouse` call.
-  - `click`/`click_at` gain a `clicks` parameter (default 1) for
-    triple-click and beyond; `double` is kept working as shorthand for
-    `clicks=2`.
-  - `list_workspaces()` (Linux/Hyprland only).
-- `drag(x1, y1, x2, y2, button, steps)` on both backends: press, move
-  through intermediate positions, release. For drag-and-drop, sliders,
-  canvas drawing, and drag-selecting text.
-- Fuller desktop control on Linux/Hyprland: `switch_workspace`,
-  `set_window_workspace`, `toggle_floating`, `move_window`,
-  `resize_window`, `close_window`, and clipboard-based `paste_text`.
-  All verified live against real windows, including the Lua-dispatch
-  fallback this machine's Hyprland build needs for every one of the
-  new window-management calls.
-- `close_window`, `move_window`, `resize_window`, and `paste_text` on
-  Windows too (untested on real Windows, like the rest of that backend).
-- `CHANGELOG.md`.
-- `CODEOWNERS`.
-- `CONTRIBUTING.md`.
-- MIT license.
-- ShellCheck CI for `install.sh`, with a lint status badge in the README.
-- Scroll support on Linux, via `wlrctl` where available, falling back to
-  Page-Up/Page-Down keypresses otherwise. Verified against a real app.
-- Windows backend (`pyautogui` + `pywin32`). Untested on real Windows.
-- One-command installer script (`install.sh`) for Linux.
-- Initial release: Wayland/Hyprland desktop-control MCP server, using
-  `grim`/`slurp`, `ydotool`, `wtype`, and `hyprctl` to give Claude Code
-  screenshot, window, mouse, and keyboard control on Linux/Wayland.
