@@ -29,6 +29,24 @@ jobs:
       - name: Run tests
         run: uv run pytest -v
 
+  pytest-windows:
+    # Real pywin32/pyautogui get installed here (they're sys_platform ==
+    # 'win32' deps), so windows.py's imports and the pywin32/pyautogui
+    # call signatures tests monkeypatch are exercised against the real
+    # packages, not just the MagicMock stubs conftest.py substitutes on
+    # Linux. Still doesn't click anything real -- the tests themselves
+    # monkeypatch every actual OS call -- but it does catch a renamed or
+    # removed pywin32 attribute that the Linux job can't see.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+      - name: Install dependencies
+        run: uv sync
+      - name: Run tests
+        run: uv run pytest -v
+
   lint-python:
     # ruff + mypy on src/ only -- the test suite's monkeypatching of
     # MagicMock stubs (tests/conftest.py) isn't worth type-checking.

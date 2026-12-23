@@ -26,4 +26,5 @@ build-backend = "uv_build"
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
+disallow_untyped_defs = true
 

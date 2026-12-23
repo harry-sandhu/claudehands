@@ -2,9 +2,10 @@
 server.py calls into whichever one `get_backend()` returns."""
 
 import platform
+from types import ModuleType
 
 
-def get_backend():
+def get_backend() -> ModuleType:
     system = platform.system()
     if system == "Linux":
         from . import linux

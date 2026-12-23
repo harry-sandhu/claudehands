@@ -28,6 +28,27 @@ All notable changes to this project are documented in this file.
   `linux.py` stopped using for keyboard input a while ago in favor of
   `ydotool`.
 
+### Changed
+- `[tool.mypy]` now sets `disallow_untyped_defs = true`, so the type
+  hints already throughout `src/` are actually enforced rather than
+  decorative -- a second review pass pointed out mypy's lack of any
+  strictness flags as a real gap. Fixed the 3 defs it caught missing an
+  annotation (`backends/_common.py`'s `waypoints()`, `backends/windows.py`'s
+  `EnumWindows` callback, `backends/__init__.py`'s `get_backend()`).
+  Stopped short of full `--strict`, which would also require typing the
+  backend-selection module boundary itself (`get_backend()` returning a
+  plain module means everything downstream looks like `Any` to mypy) --
+  a larger, separate change.
+- Added a `pytest-windows` CI job (`windows-latest`) alongside the
+  existing Linux one. The real `pywin32`/`pyautogui` packages get
+  installed there (they're `sys_platform == 'win32'` dependencies), so
+  the Windows backend's tests now also run against the real packages'
+  actual call signatures, not only the `MagicMock` stubs
+  `tests/conftest.py` substitutes for the Linux job. Still doesn't
+  exercise a real desktop (the tests monkeypatch every OS call either
+  way) -- it catches a renamed/removed pywin32 attribute, not a wrong
+  on-screen result.
+
 ## [0.1.0] - 2026-12-24
 
 First tagged release. Everything below accumulated during initial

@@ -8,8 +8,10 @@ files with nothing enforcing they stay in sync -- this is that formula,
 extracted once.
 """
 
+from collections.abc import Iterator
 
-def waypoints(x1: int, y1: int, x2: int, y2: int, steps: int):
+
+def waypoints(x1: int, y1: int, x2: int, y2: int, steps: int) -> Iterator[tuple[int, int]]:
     """Yield `steps` (x, y) points evenly spaced from (x1, y1) to (x2, y2),
     inclusive of the endpoint but not the start (the caller is expected to
     already be at (x1, y1) before iterating this). `steps` is clamped to
