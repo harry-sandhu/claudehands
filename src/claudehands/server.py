@@ -37,7 +37,7 @@ def screenshot(region: bool = False, window: str | None = None) -> ImageContent:
     multi-monitor Windows setup, so treat coordinates read off a screenshot
     there with extra caution and confirm with get_mouse_position."""
     data = base64.b64encode(_backend.screenshot(region=region, window=window)).decode("ascii")
-    return ImageContent(type="image", data=data, mimeType="image/png")
+    return ImageContent(type="image", data=data, mime_type="image/png")
 
 
 @mcp.tool()

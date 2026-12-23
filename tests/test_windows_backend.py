@@ -15,7 +15,6 @@ import pytest
 
 from claudehands.backends import windows
 
-
 # -- _hwnd ---------------------------------------------------------------------
 
 

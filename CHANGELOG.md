@@ -10,6 +10,23 @@ All notable changes to this project are documented in this file.
   interaction) as a known, deliberate gap rather than a silent omission —
   AT-SPI (Linux) / UI Automation (Windows) would each be a substantial
   platform-specific surface of their own, not a small addition.
+- `ruff` and `mypy` added to `dev` dependencies and a new `lint-python`
+  CI job, flagged as missing by an independent quality review (type
+  hints throughout `src/` with nothing actually enforcing them). Fixed
+  the two real issues each found: two `subprocess.run()` calls without
+  an explicit `check=` (ruff PLW1510), and `screenshot()` constructing
+  `ImageContent` with the pydantic alias `mimeType=` instead of the
+  field's real name `mime_type=` -- works at runtime either way, but
+  only the field name type-checks without a plugin mypy doesn't have
+  configured here.
+
+### Fixed
+- README: added the missing `release_all_keys()` entry to the tool list
+  (previously only documented in the CHANGELOG and the tool's own
+  docstring).
+- CONTRIBUTING.md: removed a stale reference to `wtype`, which
+  `linux.py` stopped using for keyboard input a while ago in favor of
+  `ydotool`.
 
 ## [0.1.0] - 2026-12-24
 

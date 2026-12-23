@@ -79,6 +79,10 @@ called out throughout this README.
   releasing it (e.g. to hold an arrow key while screenshotting continuous,
   held-key-driven behavior), then release it later with the same combo
   string
+- `release_all_keys()` — release every key/combo still held via
+  `key_down()` that hasn't been matched with a `key_up()` yet; a recovery
+  tool for when a session gets interrupted mid-hold and a key would
+  otherwise stay stuck down for the rest of the desktop session
 - `paste_text(text, shortcut="ctrl+v")` — set the clipboard and paste
   instead of typing keystroke-by-keystroke; faster and more reliable for
   long text or special characters, but overwrites the current clipboard

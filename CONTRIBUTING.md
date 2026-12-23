@@ -19,7 +19,7 @@ src/claudehands/
   server.py           # MCP tool definitions; delegates everything to a backend
   backends/
     __init__.py        # picks linux.py or windows.py via platform.system()
-    linux.py            # grim/slurp, ydotool, wtype, hyprctl
+    linux.py            # grim/slurp, ydotool, hyprctl
     windows.py           # pyautogui, pywin32
 ```
 
@@ -35,9 +35,11 @@ scroll path).
 - **Run ShellCheck on `install.sh`** if you touch it:
   `uvx --from shellcheck-py shellcheck install.sh` (no local shellcheck
   install needed). CI runs this too, but catching it locally is faster.
+- **Run `uv run ruff check .` and `uv run mypy src`** before pushing
+  Python changes — CI runs both too.
 - **Test against a real app, not just that the code runs.** A function
   that executes without throwing isn't the same as one that does the
-  right thing on screen — `ydotool`/`wtype`/`pyautogui` calls can "succeed"
+  right thing on screen — `ydotool`/`pyautogui` calls can "succeed"
   while doing nothing or the wrong thing. Launch something (even a plain
   text file in a browser works well for scroll/click/type), take a
   before/after screenshot, and look at it.

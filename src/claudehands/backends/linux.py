@@ -106,7 +106,7 @@ def _keycode(name: str) -> int:
 
 
 def _run(cmd: list[str], timeout: int | None = 10) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=timeout)
 
 
 def _require_ok(result: subprocess.CompletedProcess, action: str) -> None:
@@ -528,7 +528,11 @@ def paste_text(text: str, mods: list[str] | None = None, target: str = "v") -> N
     """
     mods = ["ctrl"] if mods is None else mods
     result = subprocess.run(
-        ["wl-copy", "--", text], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10
+        ["wl-copy", "--", text],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=10,
     )
     if result.returncode != 0:
         raise RuntimeError("wl-copy failed")

@@ -17,8 +17,13 @@ dependencies = [
 claudehands = "claudehands:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.8", "mypy>=1.13"]
 
 [build-system]
 requires = ["uv_build>=0.13.16,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+
