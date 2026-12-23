@@ -39,6 +39,56 @@ class FakeBackend:
     def paste_text(self, text, mods, target):
         self.calls.append(("paste_text", text, mods, target))
 
+    def key_down(self, mods, target):
+        self.calls.append(("key_down", mods, target))
+
+    def key_up(self, mods, target):
+        self.calls.append(("key_up", mods, target))
+
+    def active_window(self):
+        return json.dumps({"address": "0xactive", "title": "Active"})
+
+    def close_window(self, address):
+        self.calls.append(("close_window", address))
+        return "ok"
+
+    def focus_window(self, address):
+        self.calls.append(("focus_window", address))
+        return "ok"
+
+    def minimize_window(self, address):
+        self.calls.append(("minimize_window", address))
+        return "ok"
+
+    def maximize_window(self, address):
+        self.calls.append(("maximize_window", address))
+        return "ok"
+
+    def restore_window(self, address):
+        self.calls.append(("restore_window", address))
+        return "ok"
+
+    def move_window(self, address, x, y):
+        self.calls.append(("move_window", address, x, y))
+        return "ok"
+
+    def resize_window(self, address, width, height):
+        self.calls.append(("resize_window", address, width, height))
+        return "ok"
+
+    def drag(self, x1, y1, x2, y2, button, steps):
+        self.calls.append(("drag", x1, y1, x2, y2, button, steps))
+
+    def type_text(self, text):
+        self.calls.append(("type_text", text))
+
+    def get_clipboard(self):
+        return "clipboard contents"
+
+    def screenshot(self, region, window):
+        self.calls.append(("screenshot", region, window))
+        return b"\x89PNG\r\nfakebytes"
+
 
 @pytest.fixture
 def fake_backend(monkeypatch):
@@ -157,3 +207,103 @@ def test_wait_sleeps_for_the_requested_duration(monkeypatch):
     result = server.wait(0.25)
     assert slept == [0.25]
     assert "0.25" in result
+
+
+# -- simple window-management passthroughs -------------------------------------
+
+
+def test_active_window_returns_backend_result(fake_backend):
+    result = json.loads(server.active_window())
+    assert result["address"] == "0xactive"
+
+
+def test_close_window_passes_through(fake_backend):
+    server.close_window("0xabc")
+    assert fake_backend.calls == [("close_window", "0xabc")]
+
+
+def test_focus_window_passes_through(fake_backend):
+    server.focus_window("0xabc")
+    assert fake_backend.calls == [("focus_window", "0xabc")]
+
+
+def test_minimize_maximize_restore_window_pass_through(fake_backend):
+    server.minimize_window("0xabc")
+    server.maximize_window("0xabc")
+    server.restore_window("0xabc")
+    assert fake_backend.calls == [
+        ("minimize_window", "0xabc"),
+        ("maximize_window", "0xabc"),
+        ("restore_window", "0xabc"),
+    ]
+
+
+def test_move_window_and_resize_window_pass_through(fake_backend):
+    server.move_window("0xabc", 10, 20)
+    server.resize_window("0xabc", 800, 600)
+    assert fake_backend.calls == [
+        ("move_window", "0xabc", 10, 20),
+        ("resize_window", "0xabc", 800, 600),
+    ]
+
+
+def test_drag_passes_through(fake_backend):
+    server.drag(0, 0, 100, 100, button="right", steps=5)
+    assert fake_backend.calls == [("drag", 0, 0, 100, 100, "right", 5)]
+
+
+def test_type_text_passes_through(fake_backend):
+    result = server.type_text("hello")
+    assert fake_backend.calls == [("type_text", "hello")]
+    assert "5" in result  # len("hello")
+
+
+def test_get_clipboard_returns_backend_result(fake_backend):
+    assert server.get_clipboard() == "clipboard contents"
+
+
+def test_screenshot_returns_base64_image_content(fake_backend):
+    import base64
+
+    result = server.screenshot(window="0xabc")
+    assert fake_backend.calls == [("screenshot", False, "0xabc")]
+    assert result.mime_type == "image/png"
+    assert base64.b64decode(result.data) == b"\x89PNG\r\nfakebytes"
+
+
+# -- key_down / key_up / release_all_keys ----------------------------------------
+
+
+def test_key_down_tracks_the_held_combo(fake_backend):
+    server._held_keys.clear()
+    server.key_down("ctrl+shift+s")
+    assert fake_backend.calls == [("key_down", ["ctrl", "shift"], "s")]
+    assert (["ctrl", "shift"], "s") in server._held_keys
+
+
+def test_key_up_untracks_the_combo(fake_backend):
+    server._held_keys.clear()
+    server.key_down("ctrl+s")
+    server.key_up("ctrl+s")
+    assert (["ctrl"], "s") not in server._held_keys
+
+
+def test_release_all_keys_is_a_noop_when_nothing_held(fake_backend):
+    server._held_keys.clear()
+    assert server.release_all_keys() == "nothing was held"
+    assert fake_backend.calls == []
+
+
+def test_release_all_keys_releases_every_tracked_combo(fake_backend):
+    server._held_keys.clear()
+    server.key_down("ctrl+shift+s")
+    server.key_down("alt")
+    fake_backend.calls.clear()
+
+    result = server.release_all_keys()
+
+    assert ("key_up", ["ctrl", "shift"], "s") in fake_backend.calls
+    assert ("key_up", [], "alt") in fake_backend.calls
+    assert server._held_keys == []
+    assert "ctrl+shift+s" in result
+    assert "alt" in result

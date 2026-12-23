@@ -41,6 +41,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from ._common import waypoints
+
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = True
 SUPPORTS_WORKSPACES = True
@@ -252,22 +254,32 @@ def toggle_floating(address: str) -> str:
     )
 
 
+_TILED_NO_EFFECT_NOTE = (
+    "dispatched, but this window is tiled so it has no visible effect on "
+    "Hyprland -- call toggle_floating() first"
+)
+
+
 def move_window(address: str, x: int, y: int) -> str:
     _check_dispatch_arg(address, "address")
-    return _dispatch(
+    is_floating = _client_info(address).get("floating", True)
+    result = _dispatch(
         ["movewindowpixel", f"exact {x} {y},address:{address}"],
         f"hl.dsp.window.move({{x={x}, y={y}, relative=false, window={_lua_str('address:' + address)}}})",
         "hyprctl movewindowpixel",
     )
+    return result if is_floating else _TILED_NO_EFFECT_NOTE
 
 
 def resize_window(address: str, width: int, height: int) -> str:
     _check_dispatch_arg(address, "address")
-    return _dispatch(
+    is_floating = _client_info(address).get("floating", True)
+    result = _dispatch(
         ["resizewindowpixel", f"exact {width} {height},address:{address}"],
         f"hl.dsp.window.resize({{x={width}, y={height}, window={_lua_str('address:' + address)}}})",
         "hyprctl resizewindowpixel",
     )
+    return result if is_floating else _TILED_NO_EFFECT_NOTE
 
 
 def close_window(address: str) -> str:
@@ -365,6 +377,8 @@ def _focused_monitor() -> dict:
                 return monitor
     except (RuntimeError, subprocess.TimeoutExpired, ValueError):
         pass
+    if not monitors:
+        raise RuntimeError("hyprctl reports no monitors at all")
     return monitors[0]
 
 
@@ -477,10 +491,7 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
     move_mouse(x1, y1)
     _require_ok(_run(["ydotool", "click", _CLICK_DOWN_CODES[button]]), "ydotool mousedown")
     try:
-        steps = max(1, steps)
-        for i in range(1, steps + 1):
-            x = round(x1 + (x2 - x1) * i / steps)
-            y = round(y1 + (y2 - y1) * i / steps)
+        for x, y in waypoints(x1, y1, x2, y2, steps):
             move_mouse(x, y)
             time.sleep(0.02)
     finally:

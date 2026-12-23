@@ -4,24 +4,30 @@
 [![test](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
-A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland)**
-and **Windows**. Anthropic's own "computer use" feature is macOS-only and
-closed-source; this fills the same role elsewhere.
+A desktop-control MCP server for Claude Code on **Linux (Wayland/Hyprland) —
+verified** and **Windows — experimental, untested on a real Windows machine**.
+Anthropic's own "computer use" feature is macOS-only and closed-source; this
+fills the same role elsewhere.
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
-  `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`.
-- **Windows**: `pyautogui` + `pywin32`.
+  `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`. The
+  backend that's actually been run and verified end-to-end (launching an
+  app, screenshotting it, clicking in it).
+- **Windows**: `pyautogui` + `pywin32`. Written against their documented
+  APIs but never run on a real Windows machine — see the callout below
+  before relying on it.
 
 The backend is picked automatically at runtime based on the OS — the same
-tool names and arguments work on both.
+tool names and arguments work on both, modulo the platform differences
+called out throughout this README.
 
-> **Windows support is new and untested on a real Windows machine.** It was
+> **Windows support is untested on a real Windows machine.** It was
 > written against `pyautogui`/`pywin32`'s documented APIs but hasn't been
-> run for real yet. The Linux backend is the one that's actually been
-> verified end-to-end (launching an app, screenshotting it, clicking in it).
-> If you try it on Windows, issues (key-name mismatches, `SetForegroundWindow`
-> being blocked by Windows' foreground-lock rules, multi-monitor DPI scaling
-> on screenshots) are expected — please report back what breaks.
+> run for real yet. If you try it on Windows, issues (key-name mismatches,
+> `SetForegroundWindow` being blocked by Windows' foreground-lock rules,
+> multi-monitor DPI scaling on screenshots) are expected — please open an
+> issue with what broke, ideally the first real-world confirmation either
+> way for that platform.
 
 ## Tools it exposes
 
@@ -99,19 +105,28 @@ tool names and arguments work on both.
 curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.sh | bash
 ```
 
-This clones the repo, installs missing dependencies (Arch/pacman only —
-on other distros, install `grim slurp ydotool hyprland uv wl-clipboard`
-yourself first), runs `uv sync`, sets up `ydotoold`, and registers the MCP
-server with Claude Code at user scope.
+This checks for `git` first, clones the repo, installs missing dependencies
+(Arch/pacman only — on other distros, install `grim slurp ydotool hyprland
+uv wl-clipboard` yourself first; the script prints the Debian/Ubuntu or
+Fedora package-name differences if it detects `apt`/`dnf`), runs `uv sync`,
+sets up `ydotoold`, runs a self-test (screenshot + window listing, to prove
+`grim`/`hyprctl`/the Python package actually work — not just that the
+script didn't error), and registers the MCP server with Claude Code at
+user scope.
 
 Two things it genuinely cannot do for you, because Linux doesn't allow it:
 
-1. It will ask for your **sudo password** once, to add you to the `input`
-   group (needed so `ydotoold` can use `/dev/uinput`).
-2. You must **log out and back in** afterward — group membership only
-   applies to new login sessions, not the one that just ran the script.
+1. It may ask for your **sudo password** — at most once in practice (the
+   script asks upfront if anything below needs it, and sudo caches that
+   for the rest of the run), to install missing packages and/or add you
+   to the `input` group (needed so `ydotoold` can use `/dev/uinput`).
+2. If your account wasn't already in that group, you must **log out and
+   back in** afterward — group membership only applies to new login
+   sessions, not the one that just ran the script.
 
-After relogging in, verify input injection works:
+After relogging in (if it was needed), verify mouse/keyboard input works —
+the self-test above already confirmed screenshot/window-listing, but it
+runs before the relogin, so it can't touch `ydotool`:
 
 ```bash
 ydotool mousemove -a 100 100   # cursor should jump; no error printed
@@ -136,7 +151,11 @@ claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehan
 ### Windows
 
 No installer script yet — do it by hand, and expect to debug something
-(see the untested-software warning above):
+(see the untested-software warning above).
+
+Requires **Python 3.12+** and **`uv`** on PATH first. No sudo/admin step or
+relogin is needed on Windows — `pyautogui`/`pywin32` don't need the special
+permissions that `ydotoold` does on Linux.
 
 ```powershell
 git clone https://github.com/harry-sandhu/claudehands.git
@@ -145,9 +164,18 @@ uv sync
 claude mcp add claudehands --scope user -- uv --directory "$PWD" run claudehands
 ```
 
-Requires Python 3.12+ and `uv` on PATH. No sudo/admin step or relogin is
-needed on Windows — `pyautogui`/`pywin32` don't need the special permissions
-that `ydotoold` does on Linux.
+Verify the Python package itself works before relying on it through Claude
+Code — this doesn't touch Claude Code or the MCP registration, just proves
+`pyautogui`/`pywin32` and the package import correctly on your machine:
+
+```powershell
+uv run python -c "from claudehands.backends import windows; print(windows.list_windows())"
+```
+
+That should print a JSON list of your open windows. If it does, open `/mcp`
+in Claude Code and confirm `claudehands` shows Connected. If something
+breaks at either step, please open an issue — this is the one platform
+with no confirmed working install yet, so any report is useful.
 
 ## Known limitations
 

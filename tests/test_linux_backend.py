@@ -90,9 +90,51 @@ def test_comma_in_dispatch_arg_is_rejected_before_touching_the_subprocess(monkey
 
 
 def test_move_window_builds_expected_dispatch(monkeypatch):
-    calls = _recording_run(monkeypatch)
-    linux.move_window("0xabc", 10, 20)
-    assert calls == [["hyprctl", "dispatch", "movewindowpixel", "exact 10 20,address:0xabc"]]
+    client = _client("0xabc")
+    client["floating"] = True
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    result = linux.move_window("0xabc", 10, 20)
+    dispatch_calls = [c for c in calls if c[:2] == ["hyprctl", "dispatch"]]
+    assert dispatch_calls == [["hyprctl", "dispatch", "movewindowpixel", "exact 10 20,address:0xabc"]]
+    assert result == "ok"
+
+
+def test_move_window_on_a_tiled_window_reports_no_visible_effect(monkeypatch):
+    client = _client("0xabc")
+    client["floating"] = False
+
+    def fake(cmd, timeout=10):
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    result = linux.move_window("0xabc", 10, 20)
+    assert "tiled" in result
+    assert "toggle_floating" in result
+
+
+def test_resize_window_on_a_tiled_window_reports_no_visible_effect(monkeypatch):
+    client = _client("0xabc")
+    client["floating"] = False
+
+    def fake(cmd, timeout=10):
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    result = linux.resize_window("0xabc", 800, 600)
+    assert "tiled" in result
+    assert "toggle_floating" in result
 
 
 # -- minimize / maximize / restore -------------------------------------------

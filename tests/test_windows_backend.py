@@ -9,6 +9,8 @@ called it -- this is exercising real logic (argument building, stepping,
 validation, fallback order), not the stubbed OS APIs themselves.
 """
 
+import json
+
 import pytest
 
 from claudehands.backends import windows
@@ -20,6 +22,102 @@ from claudehands.backends import windows
 def test_hwnd_parses_hex_and_decimal():
     assert windows._hwnd("0x1a") == 26
     assert windows._hwnd("42") == 42
+
+
+# -- list_windows / active_window ------------------------------------------------
+
+
+def _stub_window_info(monkeypatch, titles, visible, class_names=None, rects=None):
+    class_names = class_names or {}
+    rects = rects or {}
+    monkeypatch.setattr(windows.win32gui, "GetWindowText", lambda hwnd: titles.get(hwnd, ""), raising=False)
+    monkeypatch.setattr(windows.win32gui, "IsWindowVisible", lambda hwnd: visible.get(hwnd, True), raising=False)
+    monkeypatch.setattr(
+        windows.win32gui, "GetClassName", lambda hwnd: class_names.get(hwnd, "SomeClass"), raising=False
+    )
+    monkeypatch.setattr(
+        windows.win32gui, "GetWindowRect", lambda hwnd: rects.get(hwnd, (0, 0, 100, 100)), raising=False
+    )
+
+
+def test_list_windows_filters_invisible_and_untitled(monkeypatch):
+    def fake_enum_windows(callback, extra):
+        callback(1, extra)  # visible, titled -> included
+        callback(2, extra)  # invisible -> excluded
+        callback(3, extra)  # visible, no title -> excluded
+
+    _stub_window_info(
+        monkeypatch,
+        titles={1: "Notepad", 2: "Hidden", 3: ""},
+        visible={1: True, 2: False, 3: True},
+    )
+    monkeypatch.setattr(windows.win32gui, "EnumWindows", fake_enum_windows, raising=False)
+
+    result = json.loads(windows.list_windows())
+    assert len(result) == 1
+    assert result[0]["title"] == "Notepad"
+
+
+def test_active_window_returns_window_info(monkeypatch):
+    _stub_window_info(
+        monkeypatch,
+        titles={42: "Foo"},
+        visible={42: True},
+        class_names={42: "FooClass"},
+        rects={42: (1, 2, 101, 202)},
+    )
+    monkeypatch.setattr(windows.win32gui, "GetForegroundWindow", lambda: 42, raising=False)
+
+    result = json.loads(windows.active_window())
+    assert result["address"] == hex(42)
+    assert result["title"] == "Foo"
+    assert result["class"] == "FooClass"
+    assert result["at"] == [1, 2]
+    assert result["size"] == [100, 200]
+
+
+def test_active_window_raises_when_no_foreground_window(monkeypatch):
+    monkeypatch.setattr(windows.win32gui, "GetForegroundWindow", lambda: 0, raising=False)
+    with pytest.raises(RuntimeError):
+        windows.active_window()
+
+
+# -- close_window / move_window / resize_window ----------------------------------
+
+
+def test_close_window_posts_wm_close(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        windows.win32gui, "PostMessage", lambda hwnd, msg, w, l: calls.append((hwnd, msg, w, l)), raising=False
+    )
+    windows.close_window("0x10")
+    assert calls == [(16, windows.win32con.WM_CLOSE, 0, 0)]
+
+
+def test_move_window_preserves_current_size(monkeypatch):
+    monkeypatch.setattr(windows.win32gui, "GetWindowRect", lambda hwnd: (0, 0, 100, 50), raising=False)
+    calls = []
+    monkeypatch.setattr(
+        windows.win32gui,
+        "MoveWindow",
+        lambda hwnd, x, y, w, h, repaint: calls.append((hwnd, x, y, w, h, repaint)),
+        raising=False,
+    )
+    windows.move_window("0x10", 20, 30)
+    assert calls == [(16, 20, 30, 100, 50, True)]
+
+
+def test_resize_window_preserves_current_position(monkeypatch):
+    monkeypatch.setattr(windows.win32gui, "GetWindowRect", lambda hwnd: (5, 10, 105, 110), raising=False)
+    calls = []
+    monkeypatch.setattr(
+        windows.win32gui,
+        "MoveWindow",
+        lambda hwnd, x, y, w, h, repaint: calls.append((hwnd, x, y, w, h, repaint)),
+        raising=False,
+    )
+    windows.resize_window("0x10", 800, 600)
+    assert calls == [(16, 5, 10, 800, 600, True)]
 
 
 # -- focus_window --------------------------------------------------------------

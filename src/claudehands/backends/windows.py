@@ -19,6 +19,8 @@ import win32clipboard
 import win32con
 import win32gui
 
+from ._common import waypoints
+
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = False
 SUPPORTS_WORKSPACES = False  # no equivalent of Hyprland workspaces exposed here
@@ -182,13 +184,10 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
     the number of waypoints the pointer visibly passes through."""
     if button not in _CLICK_BUTTONS:
         raise ValueError(f"button must be one of {sorted(_CLICK_BUTTONS)}")
-    steps = max(1, steps)
     pyautogui.moveTo(x1, y1)
     pyautogui.mouseDown(button=button)
     try:
-        for i in range(1, steps + 1):
-            x = round(x1 + (x2 - x1) * i / steps)
-            y = round(y1 + (y2 - y1) * i / steps)
+        for x, y in waypoints(x1, y1, x2, y2, steps):
             pyautogui.moveTo(x, y)
             time.sleep(0.02)
     finally:

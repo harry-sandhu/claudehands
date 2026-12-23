@@ -30,7 +30,12 @@ def screenshot(region: bool = False, window: str | None = None) -> ImageContent:
     list_windows/active_window), captures just that window instead of the
     whole screen -- takes precedence over region if both are passed. If
     region=True (and window isn't given), interactively select a region
-    first (only supported on the Linux/Wayland backend; raises on Windows)."""
+    first (only supported on the Linux/Wayland backend; raises on Windows).
+    On Windows with multiple monitors at different DPI/scaling settings,
+    the image's pixel coordinates may not line up 1:1 with the coordinates
+    move_mouse/click_at expect -- this hasn't been verified on a real
+    multi-monitor Windows setup, so treat coordinates read off a screenshot
+    there with extra caution and confirm with get_mouse_position."""
     data = base64.b64encode(_backend.screenshot(region=region, window=window)).decode("ascii")
     return ImageContent(type="image", data=data, mimeType="image/png")
 
@@ -170,7 +175,12 @@ def get_mouse_position() -> str:
 
 @mcp.tool()
 def move_mouse(x: int, y: int) -> str:
-    """Move the mouse cursor to absolute screen coordinates (x, y)."""
+    """Move the mouse cursor to absolute screen coordinates (x, y). On
+    Windows with multiple monitors at different DPI/scaling settings,
+    coordinates read from a screenshot may not line up 1:1 with what this
+    expects (unverified on a real multi-monitor Windows setup) -- use
+    get_mouse_position() to confirm where the cursor actually landed if a
+    click seems off."""
     _backend.move_mouse(x, y)
     return f"moved to {x},{y}"
 
@@ -245,6 +255,9 @@ def key(combo: str) -> str:
     return f"pressed {combo}"
 
 
+_held_keys: list[tuple[list[str], str]] = []
+
+
 @mcp.tool()
 def key_down(combo: str) -> str:
     """Press and hold a key or key combo without releasing it -- e.g. to
@@ -252,9 +265,11 @@ def key_down(combo: str) -> str:
     held-key-driven behavior (a game's movement, a slider drag via
     keyboard, etc.). Pair with key_up() using the same combo string to
     release; forgetting to call key_up() leaves the key held for the rest
-    of the session."""
+    of the session -- if that happens (or you've lost track of what's
+    still held), call release_all_keys() to recover."""
     mods, target = _parse_combo(combo)
     _backend.key_down(mods, target)
+    _held_keys.append((mods, target))
     return f"holding {combo}"
 
 
@@ -264,7 +279,26 @@ def key_up(combo: str) -> str:
     same combo string."""
     mods, target = _parse_combo(combo)
     _backend.key_up(mods, target)
+    if (mods, target) in _held_keys:
+        _held_keys.remove((mods, target))
     return f"released {combo}"
+
+
+@mcp.tool()
+def release_all_keys() -> str:
+    """Release every key/combo currently held via key_down() that hasn't
+    been released yet with key_up() -- a recovery tool for when a key was
+    left stuck held (a forgotten key_up(), an interrupted sequence, or
+    just losing track of what's still down). Safe to call even if nothing
+    is held."""
+    if not _held_keys:
+        return "nothing was held"
+    released = []
+    for mods, target in list(_held_keys):
+        _backend.key_up(mods, target)
+        released.append("+".join([*mods, target]))
+        _held_keys.remove((mods, target))
+    return f"released: {', '.join(released)}"
 
 
 if getattr(_backend, "SUPPORTS_SCROLL", False):
@@ -272,7 +306,13 @@ if getattr(_backend, "SUPPORTS_SCROLL", False):
     def scroll(amount: int, horizontal: bool = False) -> str:
         """Scroll the mouse wheel wherever the cursor currently is. Positive
         scrolls up (or right if horizontal=True), negative scrolls down (or
-        left)."""
+        left). `amount`'s real-world size is backend- and environment-
+        dependent, not a fixed "notch" count: on Linux with `wlrctl`
+        installed it's roughly wheel notches, but without `wlrctl` it falls
+        back to whole Page-Up/Page-Down keypresses per unit -- amount=3
+        could page down three full screens instead of nudging three
+        notches. Start with a small amount and check the result (e.g. via
+        screenshot) before scrolling further."""
         _backend.scroll(amount, horizontal)
         return f"scrolled {amount}{' horizontally' if horizontal else ''}"
 
@@ -280,7 +320,8 @@ if getattr(_backend, "SUPPORTS_SCROLL", False):
     def scroll_at(x: int, y: int, amount: int, horizontal: bool = False) -> str:
         """Move the mouse to (x, y) and scroll there. Convenience wrapper
         over move_mouse + scroll, for targeting a specific scrollable area
-        without a separate move_mouse call first."""
+        without a separate move_mouse call first. See scroll() for why
+        `amount`'s real-world size isn't a fixed unit."""
         move_mouse(x, y)
         return scroll(amount, horizontal)
 

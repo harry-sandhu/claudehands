@@ -8,9 +8,13 @@
 #   ./install.sh
 #
 # What it can't automate (Linux's own rules, not this script's choice):
-#   - sudo will prompt for your password once, to add you to the `input` group.
-#   - after that, you must log out and back in before ydotool actually works
-#     (group membership only takes effect for new login sessions).
+#   - sudo may prompt for your password, to install missing packages
+#     and/or add you to the `input` group -- at most once in practice,
+#     since this script asks upfront and sudo caches that for the rest
+#     of the run, but it depends on your system's sudo timeout.
+#   - after the `input` group change, you must log out and back in before
+#     ydotool actually works (group membership only takes effect for new
+#     login sessions).
 set -euo pipefail
 
 REPO_URL="https://github.com/harry-sandhu/claudehands.git"
@@ -24,16 +28,33 @@ need() {
     command -v "$1" >/dev/null 2>&1
 }
 
+# --- 0. Prerequisites this script cannot install for you -------------------
+need git || die "git is required but not found on PATH -- install it first, then re-run this script."
+
 # --- 1. Dependency check -----------------------------------------------
 missing=()
 for bin in grim slurp ydotool hyprctl wl-copy uv; do
     need "$bin" || missing+=("$bin")
 done
 
+needs_group_change=false
+if [[ " $(id -nG "$USER") " != *" input "* ]]; then
+    needs_group_change=true
+fi
+
+# Ask for sudo once, upfront, if anything below will need it -- sudo caches
+# the credential for the rest of this run (subject to your system's sudo
+# timeout, typically several minutes), so in practice this means one
+# password prompt even though two separate steps may use sudo.
+if { [ "${#missing[@]}" -gt 0 ] && need pacman; } || $needs_group_change; then
+    log "sudo password needed below (package install and/or group membership)"
+    sudo -v || die "sudo authentication failed"
+fi
+
 if [ "${#missing[@]}" -gt 0 ]; then
     log "Missing: ${missing[*]}"
     if need pacman; then
-        log "Installing via pacman (sudo needed)..."
+        log "Installing via pacman"
         pkgs=()
         for m in "${missing[@]}"; do
             case "$m" in
@@ -45,7 +66,13 @@ if [ "${#missing[@]}" -gt 0 ]; then
         done
         sudo pacman -S --needed --noconfirm "${pkgs[@]}" || die "pacman install failed; install manually: ${missing[*]}"
     else
-        die "Install these manually, then re-run: ${missing[*]} (this script only auto-installs on Arch/pacman)"
+        hint=""
+        if need apt-get; then
+            hint=" On Debian/Ubuntu, package names differ: wl-clipboard (not wl-copy), hyprland (not hyprctl); the rest match (grim slurp ydotool uv)."
+        elif need dnf; then
+            hint=" On Fedora, package names differ: wl-clipboard (not wl-copy), hyprland (not hyprctl); the rest match (grim slurp ydotool uv)."
+        fi
+        die "Install these manually, then re-run: ${missing[*]} (this script only auto-installs on Arch/pacman).${hint}"
     fi
 else
     log "All required tools already present."
@@ -55,6 +82,8 @@ fi
 if [ -d "$INSTALL_DIR/.git" ]; then
     log "Updating existing checkout at $INSTALL_DIR"
     git -C "$INSTALL_DIR" pull --ff-only
+elif [ -e "$INSTALL_DIR" ]; then
+    die "$INSTALL_DIR already exists and isn't a git checkout of claudehands -- move it aside, or set CLAUDEHANDS_DIR to install somewhere else."
 else
     log "Cloning to $INSTALL_DIR"
     git clone "$REPO_URL" "$INSTALL_DIR"
@@ -67,8 +96,8 @@ log "Installing Python dependencies (uv sync)"
 # --- 4. ydotoold permissions and service ---------------------------------
 relogin_needed=false
 
-if [[ " $(id -nG "$USER") " != *" input "* ]]; then
-    log "Adding $USER to the 'input' group (sudo password required)"
+if $needs_group_change; then
+    log "Adding $USER to the 'input' group"
     sudo usermod -aG input "$USER"
     relogin_needed=true
 else
@@ -77,12 +106,39 @@ fi
 
 if [ "$(systemctl --user is-enabled ydotool.service 2>/dev/null || true)" != "enabled" ]; then
     log "Enabling ydotool user service"
-    systemctl --user enable --now ydotool.service
+    systemctl --user enable --now ydotool.service \
+        || die "couldn't enable ydotool.service -- if you installed ydotool from somewhere other than this script's packages, make sure its user service unit is installed, or enable it manually."
 else
     log "ydotool.service already enabled."
 fi
 
-# --- 5. Register with Claude Code ----------------------------------------
+# --- 5. Self-test ---------------------------------------------------------
+# Exercises the parts that work *before* the relogin below (screenshot via
+# grim, window listing via hyprctl, and that the Python package itself
+# imports and runs) -- this is a real, if partial, end-to-end check, unlike
+# a bare `ydotool mousemove` which only proves /dev/uinput access and says
+# nothing about grim/hyprctl/the Python package. Mouse/keyboard input isn't
+# tested here since that needs the input-group relogin first.
+log "Running a self-test (screenshot + window list -- no input/ydotool yet, that needs the relogin below)"
+if (cd "$INSTALL_DIR" && uv run python3 -c "
+from claudehands.backends import linux
+import json
+
+data = linux.screenshot()
+assert len(data) > 100, f'screenshot came back suspiciously small ({len(data)} bytes)'
+
+windows = json.loads(linux.list_windows())
+assert isinstance(windows, list), 'list_windows() did not return a JSON list'
+
+print(f'OK: screenshot {len(data)} bytes, {len(windows)} window(s) listed')
+"); then
+    log "Self-test passed: grim, hyprctl, and the Python package all work."
+else
+    warn "Self-test failed -- grim/slurp/hyprctl or the Python package aren't working yet."
+    warn "Check that you're running this inside a Hyprland session, and that grim/hyprctl are actually on PATH."
+fi
+
+# --- 6. Register with Claude Code ----------------------------------------
 if need claude; then
     log "Registering claudehands with Claude Code (user scope)"
     claude mcp remove claudehands --scope user >/dev/null 2>&1 || true
@@ -96,7 +152,10 @@ fi
 echo
 log "Done."
 if $relogin_needed; then
-    warn "Log out and back in now (group membership needs a fresh session), then open /mcp in Claude Code and enable claudehands."
+    warn "Log out and back in now (group membership needs a fresh session)."
+    warn "After relogging in, verify mouse/keyboard input works:"
+    warn "  ydotool mousemove -a 100 100   # cursor should jump; no error printed"
+    warn "Then open /mcp in Claude Code and enable claudehands."
 else
     warn "Open /mcp in Claude Code and enable claudehands."
 fi

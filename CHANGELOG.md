@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Found via the same 5-agent review, a second pass addressing the
+  remaining findings:
+  - Linux: `_focused_monitor()` raised an opaque `IndexError` if
+    `hyprctl monitors -j` ever reported zero monitors (e.g. mid-sleep
+    on a laptop). Now raises a clear `RuntimeError` instead.
+  - Linux: `move_window()`/`resize_window()` dispatched successfully and
+    returned `"ok"` even on a tiled window, where Hyprland itself silently
+    ignores the pixel move/resize -- misleading an LLM caller into
+    thinking the window visibly moved. Both now check `floating` first
+    (via `_client_info()`) and report that the dispatch had no visible
+    effect and to call `toggle_floating()` first, if the window is tiled.
+    Verified live against a real tiled window.
+  - `install.sh` rewritten: checks for `git` up front; calls `sudo -v`
+    once, before any step that might need it, instead of letting a
+    mid-script `sudo pacman` prompt catch the user by surprise after
+    they thought the one sudo prompt was already behind them; handles a
+    pre-existing non-git install directory and a failed `systemctl
+    enable` with a clear message instead of a raw crash; and runs an
+    actual self-test (a real `screenshot()` + `list_windows()` call)
+    instead of only a `ydotool mousemove`, which proved nothing about
+    whether `grim`/`hyprctl`/the Python package itself actually work.
+  - README: reframed the top of the file to state plainly that Linux is
+    verified and Windows is untested on a real machine, rather than
+    presenting both with equal weight -- flagged by a review agent as
+    likely to mislead a skimming reader. Windows install section now
+    lists its prerequisite before the install command (not after) and
+    ends with a real verification step (`list_windows()` via Python)
+    instead of nothing.
 - Found via 5 parallel independent review agents auditing setup, code
   quality, LLM tool-usability, security, and launch readiness:
   - Linux: `restore_window()` only ever moved the window back to the
@@ -28,6 +56,29 @@ All notable changes to this project are documented in this file.
     Windows' foreground-lock restriction. Now checks that call's own BOOL
     return value and reports honestly when the window was shown but may
     not have actually gained focus, instead of a blanket false positive.
+
+### Added
+- `release_all_keys()`: a recovery tool that releases every key/combo
+  still held via `key_down()` that hasn't been matched with a `key_up()`
+  yet. For when a session gets interrupted mid-hold and a key would
+  otherwise stay stuck down for the rest of the desktop session.
+- `scroll()`/`scroll_at()` and `screenshot()`/`move_mouse()` docstrings
+  now note that scroll-amount units and multi-monitor coordinates can be
+  environment/DPI-dependent, so a caller knows to sanity-check rather
+  than assume a fixed scale.
+- Test coverage for previously-untested passthroughs: `active_window`,
+  `close_window`, `focus_window`, `minimize/maximize/restore_window`,
+  `move_window`, `resize_window`, `drag`, `type_text`, `get_clipboard`,
+  `screenshot` (server.py), and `list_windows`/`active_window`/
+  `close_window`/`move_window`/`resize_window`/`focus_window` (the
+  Windows backend).
+
+### Changed
+- `drag()`'s waypoint-stepping math (computing the intermediate points
+  between the start and end position) was duplicated verbatim between
+  the Linux and Windows backends, with nothing enforcing they stay in
+  sync. Extracted into a shared `backends/_common.py` helper used by
+  both.
 
 ### Added
 - A pytest unit test suite (`tests/`) covering both backends' pure logic
