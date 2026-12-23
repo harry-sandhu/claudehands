@@ -177,9 +177,26 @@ uv run python -c "from claudehands.backends import windows; print(windows.list_w
 ```
 
 That should print a JSON list of your open windows. If it does, open `/mcp`
-in Claude Code and confirm `claudehands` shows Connected. If something
-breaks at either step, please open an issue — this is the one platform
-with no confirmed working install yet, so any report is useful.
+in Claude Code and confirm `claudehands` shows Connected.
+
+For a much more thorough check, run the smoke test:
+
+```powershell
+uv run python scripts/windows_smoke_test.py
+```
+
+It drives a disposable Notepad window through every function in the
+Windows backend (window management, mouse, keyboard, clipboard,
+screenshots) and prints a PASS/FAIL report. This is the single most
+useful thing anyone can contribute right now — nobody outside the
+original dev's Linux machine has ever run this backend, so a report
+either way (it worked / here's what broke) directly improves this
+section. Paste the script's output, plus the two screenshots it saves,
+into a new issue using the "Platform confirmation" template:
+https://github.com/harry-sandhu/claudehands/issues/new/choose.
+
+If something breaks at any step above, please open an issue regardless —
+this is the one platform with no confirmed working install yet.
 
 ## Known limitations
 

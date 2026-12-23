@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `scripts/windows_smoke_test.py`: drives a disposable Notepad window
+  through every function in `backends/windows.py` (window management,
+  mouse, keyboard, clipboard, screenshots) on a real Windows desktop and
+  prints a PASS/FAIL report, since CI's `windows-latest` runner has no
+  real interactive desktop and can't catch a wrong on-screen result.
+  Written to be run by any Windows user willing to report back via the
+  "Platform confirmation" issue template -- this backend has never been
+  run on real Windows by anyone.
+- `[tool.pytest.ini_options] testpaths = ["tests"]`: pytest's default
+  test-discovery pattern also matches `*_test.py` outside `tests/`,
+  which meant adding `scripts/windows_smoke_test.py` made pytest try to
+  import and collect it as a test module, crashing on its own
+  Windows-only `sys.exit()` guard. Scoping discovery to `tests/` fixes
+  that and is good practice regardless.
+
+### Added
 - README: documented the lack of an accessibility/element-query tool
   (find-by-label/role, as opposed to coordinate- and screenshot-based
   interaction) as a known, deliberate gap rather than a silent omission —

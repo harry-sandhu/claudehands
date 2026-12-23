@@ -21,6 +21,8 @@ src/claudehands/
     __init__.py        # picks linux.py or windows.py via platform.system()
     linux.py            # grim/slurp, ydotool, hyprctl
     windows.py           # pyautogui, pywin32
+scripts/
+  windows_smoke_test.py  # run this on a real Windows machine -- see README
 ```
 
 Each backend exposes the same plain-function interface (`screenshot`,
