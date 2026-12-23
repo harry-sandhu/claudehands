@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+- README: documented the lack of an accessibility/element-query tool
+  (find-by-label/role, as opposed to coordinate- and screenshot-based
+  interaction) as a known, deliberate gap rather than a silent omission —
+  AT-SPI (Linux) / UI Automation (Windows) would each be a substantial
+  platform-specific surface of their own, not a small addition.
+
 ## [0.1.0] - 2026-12-24
 
 First tagged release. Everything below accumulated during initial

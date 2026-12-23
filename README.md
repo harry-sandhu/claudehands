@@ -238,6 +238,13 @@ with no confirmed working install yet, so any report is useful.
   exhaustively checked against every `pyautogui` key name.
 - `paste_text()` overwrites whatever is currently on the clipboard, and
   does nothing to restore it afterward.
+- No accessibility/element-query tool: everything here is coordinate- and
+  screenshot-based (click at a point, read pixels), not "find the button
+  labeled Save and click it." A real version of that would mean AT-SPI on
+  Linux and UI Automation on Windows — a substantial, platform-specific
+  surface in its own right, not a small addition — so it's left out rather
+  than shipped half-verified. If you need that, screenshot + visually
+  locate the target is the current workaround.
 
 ## Tests
 
