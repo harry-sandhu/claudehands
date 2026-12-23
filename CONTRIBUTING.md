@@ -58,6 +58,15 @@ scroll path).
   acceptable version of this pattern; a tool that reports success while
   doing nothing is not.
 
+## Cutting a release
+
+1. Bump `version` in `pyproject.toml`.
+2. Turn `CHANGELOG.md`'s top section into `## [x.y.z] - YYYY-MM-DD`.
+3. Tag it (`git tag vx.y.z && git push origin vx.y.z`).
+4. Update the `curl .../vX.Y.Z/install.sh` tag in README.md's one-command
+   install to match — it's pinned to a tag on purpose, so a user doesn't
+   get a half-finished `master` mid-development.
+
 ## Reporting a bug
 
 Include: OS, compositor (Linux) or Windows version, the exact tool call

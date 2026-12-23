@@ -102,7 +102,7 @@ called out throughout this README.
 ### Linux (one command)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.1.0/install.sh | bash
 ```
 
 This checks for `git` first, clones the repo, installs missing dependencies

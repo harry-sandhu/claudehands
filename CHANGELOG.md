@@ -2,7 +2,11 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.1.0] - 2026-12-24
+
+First tagged release. Everything below accumulated during initial
+development; nothing before this point was ever released as a version
+other than `master`.
 
 ### Fixed
 - Found via the same 5-agent review, a second pass addressing the
