@@ -33,6 +33,7 @@ derived from any documented/stable API, so it may break on other
 Lua-dispatch builds.
 """
 
+import json
 import shutil
 import subprocess
 import tempfile
@@ -215,8 +216,90 @@ def close_window(address: str) -> str:
     )
 
 
+_ydotool_scale: tuple[float, float] | None = None
+
+
+def _focused_monitor() -> dict:
+    result = _run(["hyprctl", "monitors", "-j"])
+    _require_ok(result, "hyprctl monitors")
+    monitors = json.loads(result.stdout)
+    for monitor in monitors:
+        if monitor.get("focused"):
+            return monitor
+    return monitors[0]
+
+
+def _cursorpos() -> tuple[int, int]:
+    result = _run(["hyprctl", "cursorpos"])
+    _require_ok(result, "hyprctl cursorpos")
+    x_str, y_str = result.stdout.strip().split(",")
+    return int(x_str.strip()), int(y_str.strip())
+
+
+def _calibrate_ydotool_scale() -> tuple[float, float]:
+    """ydotool's `mousemove -a` absolute positioning has been observed, on
+    this project's own dev machine and independently reported by other
+    users, to not land 1:1 with real screen pixels -- e.g. asking for
+    (400, 400) landed the cursor at (801, 801) here, a near-exact 2x
+    inflation, apparently because ydotoold's virtual absolute device
+    assumes a screen half the real resolution. The exact ratio isn't
+    guaranteed to be 2 on every machine (and may not even be a clean
+    constant), so rather than hardcode a guess, this calibrates once per
+    process: move to a known reference point via the raw (uncorrected)
+    ydotool call, read back where Hyprland's own cursorpos says the
+    pointer actually landed, and cache the ratio to correct every future
+    ydotool-based move. Only used when Hyprland's own movecursor dispatch
+    isn't available (see move_mouse) -- that path doesn't need correction
+    since it IS Hyprland's own authoritative cursor position.
+    """
+    global _ydotool_scale
+    if _ydotool_scale is not None:
+        return _ydotool_scale
+    monitor = _focused_monitor()
+    ref_x, ref_y = monitor["width"] // 4, monitor["height"] // 4
+    _require_ok(
+        _run(["ydotool", "mousemove", "-a", str(ref_x), str(ref_y)]),
+        "ydotool mousemove (calibration)",
+    )
+    actual_x, actual_y = _cursorpos()
+    scale_x = actual_x / ref_x if ref_x else 1.0
+    scale_y = actual_y / ref_y if ref_y else 1.0
+    _ydotool_scale = (scale_x, scale_y)
+    return _ydotool_scale
+
+
 def move_mouse(x: int, y: int) -> None:
-    _require_ok(_run(["ydotool", "mousemove", "-a", str(x), str(y)]), "ydotool mousemove")
+    """Move the cursor to (x, y).
+
+    Prefers Hyprland's own `movecursor` dispatcher over ydotool's raw-evdev
+    absolute positioning: ydotool's `-a` mode is reported unreliable on
+    Wayland by multiple independent sources (its own issue tracker, and a
+    Hyprland issue describing a simulated absolute move landing the
+    pointer somewhere the compositor's own click-hit-testing position
+    doesn't match) -- in practice this shows up as clicks consistently
+    landing somewhere other than where the screenshot shows, with no
+    amount of coordinate adjustment fixing it, because the bug is in which
+    position is authoritative, not in the number sent. Going through
+    hyprctl keeps Hyprland's own cursor state as that single authority, so
+    a later click() lands where the screenshot shows.
+
+    Falls back to a self-calibrated ydotool call if the dispatch fails
+    outright -- e.g. a non-Hyprland Wayland compositor, or (as seen on the
+    machine this was developed on) a Hyprland build whose Lua dispatch
+    wrapper doesn't expose a movecursor equivalent at all, in either
+    syntax. See _calibrate_ydotool_scale for why that fallback is
+    calibrated rather than passed through raw.
+    """
+    try:
+        _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.movecursor({{x={x}, y={y}}})", "hyprctl movecursor")
+    except RuntimeError:
+        scale_x, scale_y = _calibrate_ydotool_scale()
+        corrected_x = round(x / scale_x) if scale_x else x
+        corrected_y = round(y / scale_y) if scale_y else y
+        _require_ok(
+            _run(["ydotool", "mousemove", "-a", str(corrected_x), str(corrected_y)]),
+            "ydotool mousemove",
+        )
 
 
 def click(button: str = "left", double: bool = False) -> None:
@@ -240,7 +323,7 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
     for i in range(1, steps + 1):
         x = round(x1 + (x2 - x1) * i / steps)
         y = round(y1 + (y2 - y1) * i / steps)
-        _require_ok(_run(["ydotool", "mousemove", "-a", str(x), str(y)]), "ydotool mousemove")
+        move_mouse(x, y)
         time.sleep(0.02)
     _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
 

@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Linux: `move_mouse` (and everything built on it: `click_at`, `drag`)
+  now prefers Hyprland's own `movecursor` dispatcher instead of
+  `ydotool mousemove -a`. Live testing found ydotool's absolute
+  positioning landing roughly 2x off from the requested coordinate on
+  this project's own dev machine (asking for (400, 400) landed the
+  cursor at (801, 801), confirmed via `hyprctl cursorpos`), matching
+  independent reports elsewhere that ydotool's absolute mode is
+  unreliable on Wayland. Falls back to a self-calibrating ydotool call
+  (measures the actual ratio once per process via a reference move,
+  then corrects for it) when hyprctl's dispatch isn't available, e.g. a
+  non-Hyprland compositor, or a Hyprland build whose Lua dispatch
+  wrapper doesn't expose a cursor-move equivalent.
 - Linux: keyboard input (`type_text`, `key`, and the Page-Up/Page-Down
   scroll fallback) now goes through `ydotool` instead of `wtype`. Live
   testing found `wtype` delivers the wrong character to XWayland clients
@@ -16,6 +28,9 @@ All notable changes to this project are documented in this file.
   both instead.
 
 ### Added
+- `drag(x1, y1, x2, y2, button, steps)` on both backends: press, move
+  through intermediate positions, release. For drag-and-drop, sliders,
+  canvas drawing, and drag-selecting text.
 - Fuller desktop control on Linux/Hyprland: `switch_workspace`,
   `set_window_workspace`, `toggle_floating`, `move_window`,
   `resize_window`, `close_window`, and clipboard-based `paste_text`.
