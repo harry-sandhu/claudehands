@@ -19,8 +19,6 @@ All notable changes to this project are documented in this file.
   import and collect it as a test module, crashing on its own
   Windows-only `sys.exit()` guard. Scoping discovery to `tests/` fixes
   that and is good practice regardless.
-
-### Added
 - README: documented the lack of an accessibility/element-query tool
   (find-by-label/role, as opposed to coordinate- and screenshot-based
   interaction) as a known, deliberate gap rather than a silent omission —
