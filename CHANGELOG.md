@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Found via a 20-agent parallel code review:
+  - Linux: `drag()` no longer leaves the virtual mouse button held down
+    if an intermediate `move_mouse()` call raises (e.g. a transient
+    hyprctl/ydotool failure) — the release now happens in a `finally`.
+  - Linux: `move_mouse()`'s fallback to ydotool now also triggers on
+    `subprocess.TimeoutExpired`, not just `RuntimeError`, so a hung
+    `hyprctl dispatch movecursor` call still falls back instead of
+    propagating uncaught.
+  - Windows: `list_windows()`'s `EnumWindows` callback now returns `True`;
+    pywin32 treats a falsy return as "stop enumeration" and raises, which
+    would have cut `list_windows()` off after the first window (or
+    errored outright) on a real Windows run.
+  - `install.sh`: added the missing `hyprctl` -> `hyprland` pacman package
+    mapping. Without it, a fresh machine missing `hyprctl` would fail the
+    one-command install with `error: target not found: hyprctl`, since
+    `hyprctl` isn't itself a package name.
+  - `README.md`: the Lua-dispatch limitations bullet now includes
+    `move_mouse()`, and a new bullet documents the ydotool self-calibration
+    fallback and its one-calibration-per-process caveat.
 - Linux: `move_mouse` (and everything built on it: `click_at`, `drag`)
   now prefers Hyprland's own `movecursor` dispatcher instead of
   `ydotool mousemove -a`. Live testing found ydotool's absolute

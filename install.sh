@@ -39,6 +39,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
             case "$m" in
                 uv) pkgs+=("uv") ;;
                 wl-copy) pkgs+=("wl-clipboard") ;;
+                hyprctl) pkgs+=("hyprland") ;;
                 *) pkgs+=("$m") ;;
             esac
         done

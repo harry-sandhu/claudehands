@@ -144,8 +144,8 @@ that `ydotoold` does on Linux.
   unverified best-effort guess from its docs — nothing here had `wlrctl`
   installed to test against.
 - Linux: `focus_window()`, `switch_workspace()`, `set_window_workspace()`,
-  `toggle_floating()`, `move_window()`, `resize_window()`, and
-  `close_window()` all try mainline Hyprland's plain-string dispatch first
+  `toggle_floating()`, `move_window()`, `resize_window()`, `close_window()`,
+  and `move_mouse()` all try mainline Hyprland's plain-string dispatch first
   (e.g. `hyprctl dispatch focuswindow address:...`). Some customized
   Hyprland builds (observed: the "caelestia" dotfiles) route
   `hyprctl dispatch` through a Lua layer instead, breaking that syntax
@@ -155,6 +155,16 @@ that `ydotoold` does on Linux.
   against one such machine (by reading its dotfiles' own Lua config and
   live-testing each call against real windows) and is not based on any
   documented/stable API, so it may not match other Lua-dispatch builds.
+- Linux: `move_mouse()` (and everything built on it: `click_at()`, `drag()`)
+  prefers Hyprland's `movecursor` dispatch for pixel-accurate positioning.
+  If that's unavailable (non-Hyprland compositor, or a Lua-dispatch build
+  that doesn't expose a cursor-move equivalent), it falls back to `ydotool`
+  with a self-calibration step: `ydotool`'s own absolute positioning was
+  found to land ~2x off the requested coordinate on this project's dev
+  machine, so the fallback measures the real ratio once per process (via
+  a reference move checked against `hyprctl cursorpos`) and corrects for
+  it. This assumes a roughly constant, linear ratio and calibrates once;
+  it won't notice a monitor/resolution change mid-session.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display — not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.

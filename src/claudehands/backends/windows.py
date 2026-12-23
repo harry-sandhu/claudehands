@@ -76,6 +76,7 @@ def list_windows() -> str:
     def _enum(hwnd, _):
         if win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd):
             windows.append(_window_info(hwnd))
+        return True  # pywin32 stops enumeration (and raises) on a falsy return
 
     win32gui.EnumWindows(_enum, None)
     return json.dumps(windows)

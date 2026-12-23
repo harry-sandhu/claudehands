@@ -289,10 +289,15 @@ def move_mouse(x: int, y: int) -> None:
     wrapper doesn't expose a movecursor equivalent at all, in either
     syntax. See _calibrate_ydotool_scale for why that fallback is
     calibrated rather than passed through raw.
+
+    Also falls back on subprocess.TimeoutExpired (not just RuntimeError):
+    a hung `hyprctl dispatch` (e.g. a stuck compositor) raises that, not
+    RuntimeError, and without catching it here the fallback would never
+    engage for that failure mode.
     """
     try:
         _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.movecursor({{x={x}, y={y}}})", "hyprctl movecursor")
-    except RuntimeError:
+    except (RuntimeError, subprocess.TimeoutExpired):
         scale_x, scale_y = _calibrate_ydotool_scale()
         corrected_x = round(x / scale_x) if scale_x else x
         corrected_y = round(y / scale_y) if scale_y else y
@@ -319,13 +324,18 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
         raise ValueError(f"button must be one of {list(_CLICK_DOWN_CODES)}")
     move_mouse(x1, y1)
     _require_ok(_run(["ydotool", "click", _CLICK_DOWN_CODES[button]]), "ydotool mousedown")
-    steps = max(1, steps)
-    for i in range(1, steps + 1):
-        x = round(x1 + (x2 - x1) * i / steps)
-        y = round(y1 + (y2 - y1) * i / steps)
-        move_mouse(x, y)
-        time.sleep(0.02)
-    _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
+    try:
+        steps = max(1, steps)
+        for i in range(1, steps + 1):
+            x = round(x1 + (x2 - x1) * i / steps)
+            y = round(y1 + (y2 - y1) * i / steps)
+            move_mouse(x, y)
+            time.sleep(0.02)
+    finally:
+        # Always release, even if an intermediate move_mouse() raises --
+        # otherwise the virtual button stays held down for the rest of the
+        # process, breaking every click after this one.
+        _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
 
 
 def type_text(text: str) -> None:
