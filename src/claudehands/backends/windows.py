@@ -25,6 +25,7 @@ SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = False
 SUPPORTS_WORKSPACES = False  # no equivalent of Hyprland workspaces exposed here
 SUPPORTS_FLOATING = False  # windows aren't tiled; move/resize always apply
+SUPPORTS_ACCESSIBILITY = False  # UI Automation isn't implemented here yet
 
 _CLICK_BUTTONS = {"left", "right", "middle"}
 

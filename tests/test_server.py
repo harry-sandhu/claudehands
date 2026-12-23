@@ -89,6 +89,10 @@ class FakeBackend:
         self.calls.append(("screenshot", region, window))
         return b"\x89PNG\r\nfakebytes"
 
+    def find_elements(self, address, role, name_contains):
+        self.calls.append(("find_elements", address, role, name_contains))
+        return json.dumps([{"role": "button", "name": "OK", "at": [10, 20], "size": [80, 30]}])
+
 
 @pytest.fixture
 def fake_backend(monkeypatch):
@@ -307,3 +311,14 @@ def test_release_all_keys_releases_every_tracked_combo(fake_backend):
     assert server._held_keys == []
     assert "ctrl+shift+s" in result
     assert "alt" in result
+
+
+# -- find_elements ---------------------------------------------------------------
+# Only registered when the real (unpatched) backend declares
+# SUPPORTS_ACCESSIBILITY -- currently Linux only, so this is skipped on the
+# Windows CI job, matching how the tool itself is only ever registered there.
+@pytest.mark.skipif(not hasattr(server, "find_elements"), reason="backend doesn't support find_elements")
+def test_find_elements_passes_through(fake_backend):
+    result = server.find_elements("0xabc", role="button", name_contains="OK")
+    assert fake_backend.calls == [("find_elements", "0xabc", "button", "OK")]
+    assert json.loads(result) == [{"role": "button", "name": "OK", "at": [10, 20], "size": [80, 30]}]

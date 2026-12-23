@@ -359,6 +359,26 @@ if getattr(_backend, "SUPPORTS_FLOATING", False):
         return _backend.toggle_floating(address)
 
 
+if getattr(_backend, "SUPPORTS_ACCESSIBILITY", False):
+    @mcp.tool()
+    def find_elements(address: str, role: str | None = None, name_contains: str | None = None) -> str:
+        """Find UI elements inside the window at `address` by accessibility
+        role and/or name, instead of guessing coordinates from a screenshot.
+        `role` and `name_contains` are both case-insensitive substrings
+        (e.g. role="button", name_contains="Save") -- pass neither to list
+        everything in the window. Returns a JSON list of
+        {role, name, at: [x, y], size: [w, h]}; `at`/`size` are already
+        absolute screen coordinates, ready to pass straight to
+        click_at()/move_mouse() (e.g. click the center of a result's box).
+
+        Linux/Hyprland only, and only works for apps that expose an AT-SPI
+        accessibility tree -- many apps don't by default (notably
+        Electron/Chromium ones like VS Code or Chrome), in which case this
+        raises a clear error naming the window rather than returning
+        nothing; that's a limitation of the target app, not of this tool."""
+        return _backend.find_elements(address, role, name_contains)
+
+
 def main() -> None:
     mcp.run()
 

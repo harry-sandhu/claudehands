@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `find_elements(address, role=None, name_contains=None)` (Linux/Hyprland
+  only): the accessibility/element-query tool previously documented as a
+  deliberate, deferred gap -- finds UI elements by AT-SPI role/name
+  instead of guessing coordinates from a screenshot. Shells out to the
+  *system* python3 (not claudehands's own uv-managed virtualenv) to run
+  an embedded AT-SPI query script, since PyGObject (`gi`) is a system
+  package tied to gobject-introspection/glib, not something pip-installable
+  without system dev headers -- this mirrors how every other capability
+  in `linux.py` reaches real system state, by shelling out to a real
+  binary rather than importing a Python binding for it. Live-tested
+  end-to-end against a real GTK dialog (`zenity`, launched with
+  `GTK_MODULES=gail:atk-bridge`): found elements found via `role`/
+  `name_contains` were fed straight into `click_at()`, and the clicks
+  actually landed on and activated the right buttons -- not just
+  "returned a plausible-looking number". Also discovered and worked
+  around a real Wayland limitation along the way: AT-SPI's `SCREEN`
+  coordinate type always reports `(0, 0)` as a window's origin on this
+  Wayland/Hyprland setup (Wayland doesn't let a client query its own
+  absolute screen position, unlike X11), so this uses `WINDOW` coordinates
+  and adds the window's real on-screen position (from `hyprctl`, the
+  same source `screenshot(window=...)` already uses) instead.
+  No Windows equivalent yet -- UI Automation would be a separate,
+  equally substantial effort, and is called out as such in the README
+  rather than silently left out.
 - `scripts/windows_smoke_test.py`: drives a disposable Notepad window
   through every function in `backends/windows.py` (window management,
   mouse, keyboard, clipboard, screenshots) on a real Windows desktop and

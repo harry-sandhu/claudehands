@@ -65,6 +65,13 @@ called out throughout this README.
 - `set_window_workspace(address, workspace)` — move a window to a
   workspace without following it there (Linux/Hyprland only)
 - `list_workspaces()` — list all workspaces as JSON (Linux/Hyprland only)
+- `find_elements(address, role=None, name_contains=None)` — find UI
+  elements inside a window by accessibility role and/or name (both
+  case-insensitive substrings) instead of guessing coordinates from a
+  screenshot; returns `{role, name, at, size}` with `at`/`size` already
+  in absolute screen coordinates, ready for `click_at`/`move_mouse`
+  (Linux/Hyprland only, and only for apps that expose an AT-SPI
+  accessibility tree — see Known limitations)
 - `get_mouse_position()` — the cursor's current absolute coordinates, e.g.
   to verify a `move_mouse`/`drag` actually landed where requested
 - `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`
@@ -137,6 +144,14 @@ ydotool mousemove -a 100 100   # cursor should jump; no error printed
 ```
 
 Then open `/mcp` in Claude Code and confirm `claudehands` shows Connected.
+
+**Optional, for `find_elements()`:** install `at-spi2-core` and
+`python-gobject` (pacman; most distros ship equivalents, e.g.
+`python3-gi` + `at-spi2-core` on Debian/Ubuntu). This isn't installed by
+the script above since it's heavier than the rest and only one tool
+needs it. It's checked against the *system* Python, not claudehands's
+own virtualenv — see the comment above `find_elements()` in
+`backends/linux.py` for why — so no `uv sync` is needed for it.
 
 #### Manual install (Linux)
 
@@ -259,13 +274,18 @@ this is the one platform with no confirmed working install yet.
   exhaustively checked against every `pyautogui` key name.
 - `paste_text()` overwrites whatever is currently on the clipboard, and
   does nothing to restore it afterward.
-- No accessibility/element-query tool: everything here is coordinate- and
-  screenshot-based (click at a point, read pixels), not "find the button
-  labeled Save and click it." A real version of that would mean AT-SPI on
-  Linux and UI Automation on Windows — a substantial, platform-specific
-  surface in its own right, not a small addition — so it's left out rather
-  than shipped half-verified. If you need that, screenshot + visually
-  locate the target is the current workaround.
+- `find_elements()` (Linux/Hyprland only) only works for apps that expose
+  an AT-SPI accessibility tree in the first place — not every app does.
+  GTK/Qt apps generally do. Electron/Chromium apps (VS Code, Chrome,
+  Slack, Discord, ...) generally *don't*, unless launched with
+  accessibility force-enabled (e.g. `--force-renderer-accessibility` for
+  Chromium-based apps), which this project doesn't do for you. When a
+  window has no AT-SPI application, `find_elements()` raises a clear
+  error naming it rather than returning nothing — that's the target
+  app's limitation, not a bug here. No Windows equivalent yet (would
+  need UI Automation, a separate, substantial platform-specific effort);
+  screenshot + visually locate the target is the current workaround
+  there.
 
 ## Tests
 

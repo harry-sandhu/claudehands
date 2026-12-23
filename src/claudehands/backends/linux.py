@@ -47,6 +47,7 @@ SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = True
 SUPPORTS_WORKSPACES = True
 SUPPORTS_FLOATING = True
+SUPPORTS_ACCESSIBILITY = True
 
 _CLICK_CODES = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
 # ydotool click's byte is a bitmask: 0x40 = press, 0x80 = release, with the
@@ -625,3 +626,149 @@ def scroll(amount: int, horizontal: bool = False) -> None:
             _run(["ydotool", "key", f"{key_code}:1", f"{key_code}:0"]),
             "ydotool page-scroll fallback",
         )
+
+
+# find_elements() shells out to the *system* python3 (not claudehands's own
+# uv-managed virtualenv) to run this script, because PyGObject (the `gi`
+# module, needed for AT-SPI) is a C extension tied to the system's
+# gobject-introspection/glib libraries -- it's installed via the distro's
+# package manager (pacman's python-gobject), not pip, and claudehands's own
+# venv has no visibility into it. This mirrors how every other capability in
+# this file reaches real system state: by shelling out to a real binary
+# (hyprctl, ydotool, grim) rather than importing a Python binding for it.
+#
+# Extents come back via Atspi.CoordType.WINDOW, not .SCREEN -- live testing
+# on this Wayland/Hyprland setup found .SCREEN always reports (0, 0) as the
+# origin regardless of the window's real position (Wayland doesn't let a
+# client query its own absolute screen position, unlike X11, and GTK's
+# AT-SPI backend doesn't work around that), while .WINDOW correctly reports
+# each element's position relative to its own top-level window. find_elements()
+# adds the window's real on-screen position (from hyprctl, the same source
+# screenshot(window=...) already uses) to turn that into an absolute
+# coordinate usable by click_at()/move_mouse(). Verified live end-to-end: a
+# button's computed absolute coordinate was fed straight to click_at(), and
+# it actually closed the target dialog -- not just "returned a plausible
+# number".
+_ATSPI_PYTHON_CANDIDATES = ("/usr/bin/python3", "/usr/local/bin/python3", "/bin/python3")
+
+_ATSPI_SCRIPT = r"""
+import gi, json, sys
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi
+
+pid = int(sys.argv[1])
+role_filter = sys.argv[2] or None
+name_filter = sys.argv[3] or None
+results = []
+
+
+def walk(acc):
+    try:
+        role = acc.get_role_name()
+        name = acc.get_name() or ""
+    except Exception:
+        return
+    include = True
+    if role_filter and role_filter.lower() not in role.lower():
+        include = False
+    if name_filter and name_filter.lower() not in name.lower():
+        include = False
+    if include:
+        try:
+            e = acc.get_extents(Atspi.CoordType.WINDOW)
+            if e.width > 0 and e.height > 0:
+                results.append({"role": role, "name": name, "at": [e.x, e.y], "size": [e.width, e.height]})
+        except Exception:
+            pass
+    try:
+        n = acc.get_child_count()
+    except Exception:
+        n = 0
+    for i in range(n):
+        child = acc.get_child_at_index(i)
+        if child is not None:
+            walk(child)
+
+
+desktop = Atspi.get_desktop(0)
+found_app = False
+for i in range(desktop.get_child_count()):
+    app = desktop.get_child_at_index(i)
+    if app is None:
+        continue
+    try:
+        app_pid = app.get_process_id()
+    except Exception:
+        continue
+    if app_pid == pid:
+        found_app = True
+        walk(app)
+
+print(json.dumps({"found_app": found_app, "elements": results}))
+"""
+
+
+def _find_system_python3() -> str:
+    for candidate in _ATSPI_PYTHON_CANDIDATES:
+        if Path(candidate).exists():
+            return candidate
+    raise RuntimeError(
+        "couldn't find a system python3 (tried: "
+        + ", ".join(_ATSPI_PYTHON_CANDIDATES)
+        + ") -- find_elements() needs AT-SPI's PyGObject bindings, which live "
+        "outside claudehands's own virtualenv on purpose. See README's "
+        "accessibility section."
+    )
+
+
+def find_elements(address: str, role: str | None = None, name_contains: str | None = None) -> str:
+    """Return every AT-SPI accessible element of the window at `address`
+    whose role contains `role` (case-insensitive substring, e.g. "button",
+    "text", "menu item") and/or whose name contains `name_contains`
+    (case-insensitive substring), as a JSON list of
+    {role, name, at: [x, y], size: [w, h]} -- `at`/`size` are already in
+    absolute screen coordinates, ready to pass to click_at()/move_mouse().
+    Pass neither filter to list everything in the window (can be large).
+
+    Many apps -- especially Electron/Chromium-based ones like VS Code or
+    Chrome -- don't expose an AT-SPI tree at all unless launched with it
+    force-enabled, so this raises a clear error naming the window rather
+    than silently returning nothing in that case; that's the target app's
+    limitation, not a bug here.
+    """
+    client = _client_info(address)
+    pid = client.get("pid")
+    if not pid:
+        raise RuntimeError(f"no pid reported by hyprctl for window {address!r}")
+    python3 = _find_system_python3()
+    result = _run(
+        [python3, "-c", _ATSPI_SCRIPT, str(pid), role or "", name_contains or ""],
+        timeout=15,
+    )
+    if result.returncode != 0:
+        if "No module named 'gi'" in result.stderr:
+            raise RuntimeError(
+                "AT-SPI accessibility bindings aren't installed on this system's "
+                "Python (checked "
+                + python3
+                + ", not claudehands's own virtualenv -- see the comment above "
+                "find_elements() in linux.py). Install at-spi2-core and "
+                "python-gobject (pacman), or your distro's equivalent."
+            )
+        raise RuntimeError(f"AT-SPI query failed: {result.stderr.strip()}")
+    data = json.loads(result.stdout)
+    if not data["found_app"]:
+        raise RuntimeError(
+            f"no AT-SPI accessible application found for window {address!r} "
+            f"(pid {pid}). Many apps -- especially Electron/Chromium-based ones "
+            "like VS Code or Chrome -- don't expose an accessibility tree unless "
+            "launched with it force-enabled (GTK apps: "
+            "GTK_MODULES=gail:atk-bridge; Chromium-based apps: "
+            "--force-renderer-accessibility). This is a limitation of the "
+            "target app, not of claudehands."
+        )
+    left, top = client.get("at", [0, 0])
+    elements = data["elements"]
+    for el in elements:
+        el["at"] = [el["at"][0] + left, el["at"][1] + top]
+    return json.dumps(elements)

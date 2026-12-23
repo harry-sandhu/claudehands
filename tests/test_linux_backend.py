@@ -621,3 +621,70 @@ def test_screenshot_region_calls_slurp_without_a_timeout(monkeypatch):
     linux.screenshot(region=True)
     slurp_call = next(c for c in calls if c[0][0] == "slurp")
     assert slurp_call[1] is None
+
+
+# -- find_elements -------------------------------------------------------------------
+
+
+def _atspi_client(address="0xabc", pid=1234, at=(100, 200)):
+    return {"address": address, "pid": pid, "at": list(at)}
+
+
+def test_find_elements_adds_the_windows_real_position_to_atspi_coordinates(monkeypatch):
+    client = _atspi_client()
+    atspi_stdout = json.dumps(
+        {"found_app": True, "elements": [{"role": "button", "name": "OK", "at": [0, 146], "size": [296, 44]}]}
+    )
+
+    def fake(cmd, timeout=10):
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        if cmd[0] == "fake-python3":
+            assert cmd[2] == linux._ATSPI_SCRIPT
+            assert cmd[3:] == ["1234", "button", ""]
+            return _completed(cmd, stdout=atspi_stdout)
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(linux, "_run", fake)
+    monkeypatch.setattr(linux, "_find_system_python3", lambda: "fake-python3")
+    result = json.loads(linux.find_elements("0xabc", role="button"))
+    # client is at (100, 200); AT-SPI reported the button at window-relative (0, 146)
+    assert result == [{"role": "button", "name": "OK", "at": [100, 346], "size": [296, 44]}]
+
+
+def test_find_elements_raises_when_the_window_has_no_atspi_application(monkeypatch):
+    client = _atspi_client()
+
+    def fake(cmd, timeout=10):
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        if cmd[0] == "fake-python3":
+            return _completed(cmd, stdout=json.dumps({"found_app": False, "elements": []}))
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(linux, "_run", fake)
+    monkeypatch.setattr(linux, "_find_system_python3", lambda: "fake-python3")
+    with pytest.raises(RuntimeError, match="no AT-SPI accessible application"):
+        linux.find_elements("0xabc")
+
+
+def test_find_elements_raises_a_clear_message_when_gi_is_missing(monkeypatch):
+    client = _atspi_client()
+
+    def fake(cmd, timeout=10):
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        if cmd[0] == "fake-python3":
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="ModuleNotFoundError: No module named 'gi'")
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(linux, "_run", fake)
+    monkeypatch.setattr(linux, "_find_system_python3", lambda: "fake-python3")
+    with pytest.raises(RuntimeError, match="AT-SPI accessibility bindings aren't installed"):
+        linux.find_elements("0xabc")
+
+
+def test_find_system_python3_raises_when_none_of_the_candidates_exist(monkeypatch):
+    monkeypatch.setattr(linux, "_ATSPI_PYTHON_CANDIDATES", ("/no/such/python3",))
+    with pytest.raises(RuntimeError, match="couldn't find a system python3"):
+        linux._find_system_python3()
