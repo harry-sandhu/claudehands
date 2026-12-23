@@ -106,8 +106,14 @@ def focus_window(address: str) -> str:
     hwnd = _hwnd(address)
     # Windows restricts SetForegroundWindow from background processes; this
     # may silently no-op depending on what currently holds focus.
+    # SetForegroundWindow returns a BOOL indicating whether it actually
+    # worked (per the Win32 API docs) -- check it instead of unconditionally
+    # reporting "ok", so a caller (an LLM agent, typically) that acts on
+    # this result has an honest signal rather than a false positive.
     win32gui.ShowWindow(hwnd, 9)  # SW_RESTORE
-    win32gui.SetForegroundWindow(hwnd)
+    succeeded = win32gui.SetForegroundWindow(hwnd)
+    if not succeeded:
+        return "window shown but may not have gained focus (Windows foreground-lock restriction)"
     return "ok"
 
 

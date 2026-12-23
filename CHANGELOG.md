@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Found via 5 parallel independent review agents auditing setup, code
+  quality, LLM tool-usability, security, and launch readiness:
+  - Linux: `restore_window()` only ever moved the window back to the
+    active workspace, so it never actually undid `maximize_window()`
+    despite both functions' own docstrings explicitly claiming it did --
+    calling maximize then restore left the window silently stuck
+    maximized. Minimize and maximize are independent states in Hyprland
+    (a window can be either, both, or neither), so `restore_window()` now
+    checks the window's real current state (via a new `_client_info()`
+    helper, also used to de-duplicate `screenshot(window=...)`'s lookup)
+    and undoes whichever applies. Verified live: maximize flips
+    `fullscreen` 0->1, restore now correctly flips it back 1->0.
+  - Linux: `type_text()` passed the typed string straight to `ydotool
+    type` with no `--` separator (unlike `paste_text()`'s `wl-copy` call,
+    which already had one) -- confirmed live that a leading-dash string
+    like `"-n"` gets parsed as a ydotool flag and silently fails to type
+    anything, printing ydotool's own usage text instead. Fixed by adding
+    the same `--` separator.
+  - Windows: `focus_window()` always returned `"ok"`, even though its own
+    comment already noted `SetForegroundWindow` can silently no-op under
+    Windows' foreground-lock restriction. Now checks that call's own BOOL
+    return value and reports honestly when the window was shown but may
+    not have actually gained focus, instead of a blanket false positive.
+
 ### Added
 - A pytest unit test suite (`tests/`) covering both backends' pure logic
   (argument building, validation, fallback behavior, calibration caching,

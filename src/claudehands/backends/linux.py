@@ -158,6 +158,17 @@ def _dispatch(mainline_args: list[str], lua_call: str, action: str) -> str:
     return result.stdout.strip() or "ok"
 
 
+def _client_info(address: str) -> dict:
+    """Look up a single window's current `hyprctl clients -j` entry by
+    address -- used wherever a window's *live* state (geometry, workspace,
+    fullscreen flag) needs to be read rather than assumed."""
+    clients = json.loads(_run(["hyprctl", "clients", "-j"]).stdout)
+    match = next((c for c in clients if c["address"] == address), None)
+    if match is None:
+        raise ValueError(f"no window with address {address!r}")
+    return match
+
+
 def screenshot(region: bool = False, window: str | None = None) -> bytes:
     """Capture the screen. `window`, if given, captures just that window's
     geometry (from `hyprctl clients -j`) instead of the whole output --
@@ -167,10 +178,7 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
     try:
         cmd = ["grim"]
         if window is not None:
-            clients = json.loads(_run(["hyprctl", "clients", "-j"]).stdout)
-            match = next((c for c in clients if c["address"] == window), None)
-            if match is None:
-                raise ValueError(f"no window with address {window!r}")
+            match = _client_info(window)
             x, y = match["at"]
             w, h = match["size"]
             cmd += ["-g", f"{x},{y} {w}x{h}"]
@@ -284,10 +292,30 @@ def minimize_window(address: str) -> str:
 
 
 def restore_window(address: str) -> str:
-    """Undo minimize_window(): move the window back onto the currently
-    active workspace."""
-    workspace_id = _focused_monitor()["activeWorkspace"]["id"]
-    return set_window_workspace(address, str(workspace_id))
+    """Undo minimize_window() and/or maximize_window(). Minimized and
+    maximized are independent states in Hyprland (a window can be either,
+    both, or neither), so this checks the window's actual current state
+    via hyprctl rather than assuming which one applies: if it's on a
+    special workspace, moves it back to the currently active workspace;
+    if it's fullscreened, toggles that back off. An earlier version of
+    this function only handled the minimize case, so calling it after
+    maximize_window() silently left the window stuck maximized -- fixed
+    here by actually checking "fullscreen" in the window's own hyprctl
+    state instead of assuming "move workspace" always undoes whatever
+    state the window is in."""
+    client = _client_info(address)
+    result = "ok"
+    if client.get("workspace", {}).get("type") == "special":
+        workspace_id = _focused_monitor()["activeWorkspace"]["id"]
+        result = set_window_workspace(address, str(workspace_id))
+    if client.get("fullscreen", 0) != 0:
+        focus_window(address)
+        result = _dispatch(
+            ["fullscreen", "1"],
+            "hl.dsp.window.fullscreen({mode=1})",
+            "hyprctl fullscreen",
+        )
+    return result
 
 
 def maximize_window(address: str) -> str:
@@ -298,7 +326,8 @@ def maximize_window(address: str) -> str:
 
     Unlike Windows' SW_MAXIMIZE (idempotent -- maximizing an already-
     maximized window is a no-op), this dispatch TOGGLES: calling it twice
-    un-maximizes. Call restore_window() or this function again to undo,
+    un-maximizes. Call restore_window() (which checks the window's real
+    fullscreen state rather than assuming) or this function again to undo,
     not a second maximize_window() expecting it to stay maximized.
     """
     focus_window(address)
@@ -462,7 +491,12 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
 
 
 def type_text(text: str) -> None:
-    _require_ok(_run(["ydotool", "type", text]), "ydotool type")
+    # "--" ends option parsing, same as the wl-copy call in paste_text --
+    # without it, text starting with "-" (e.g. "-n") is parsed as a
+    # ydotool flag instead of typed literally: confirmed live, `ydotool
+    # type -n` prints ydotool's own usage text and types nothing, while
+    # `ydotool type -- -n` correctly types the literal string "-n".
+    _require_ok(_run(["ydotool", "type", "--", text]), "ydotool type")
 
 
 def paste_text(text: str, mods: list[str] | None = None, target: str = "v") -> None:

@@ -22,6 +22,27 @@ def test_hwnd_parses_hex_and_decimal():
     assert windows._hwnd("42") == 42
 
 
+# -- focus_window --------------------------------------------------------------
+
+
+def test_focus_window_reports_ok_when_setforegroundwindow_succeeds(monkeypatch):
+    monkeypatch.setattr(windows.win32gui, "ShowWindow", lambda hwnd, flag: None, raising=False)
+    monkeypatch.setattr(windows.win32gui, "SetForegroundWindow", lambda hwnd: True, raising=False)
+    assert windows.focus_window("0x10") == "ok"
+
+
+def test_focus_window_reports_failure_instead_of_a_false_positive(monkeypatch):
+    # Regression test: an independent review found this used to always
+    # return "ok" even though SetForegroundWindow's own BOOL return value
+    # says whether it actually worked -- Windows' foreground-lock can make
+    # it silently no-op, and the old code swallowed that signal entirely.
+    monkeypatch.setattr(windows.win32gui, "ShowWindow", lambda hwnd, flag: None, raising=False)
+    monkeypatch.setattr(windows.win32gui, "SetForegroundWindow", lambda hwnd: False, raising=False)
+    result = windows.focus_window("0x10")
+    assert result != "ok"
+    assert "foreground" in result.lower() or "focus" in result.lower()
+
+
 # -- click -----------------------------------------------------------------------
 
 

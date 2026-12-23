@@ -95,6 +95,110 @@ def test_move_window_builds_expected_dispatch(monkeypatch):
     assert calls == [["hyprctl", "dispatch", "movewindowpixel", "exact 10 20,address:0xabc"]]
 
 
+# -- minimize / maximize / restore -------------------------------------------
+
+
+def _client(address, workspace_type="normal", workspace_id=3, fullscreen=0):
+    return {
+        "address": address,
+        "workspace": {"id": workspace_id, "type": workspace_type, "name": str(workspace_id)},
+        "fullscreen": fullscreen,
+    }
+
+
+def test_minimize_window_moves_to_special_workspace(monkeypatch):
+    calls = _recording_run(monkeypatch)
+    linux.minimize_window("0xabc")
+    assert calls == [["hyprctl", "dispatch", "movetoworkspacesilent", "special:minimized,address:0xabc"]]
+
+
+def test_maximize_window_focuses_then_toggles_fullscreen(monkeypatch):
+    calls = _recording_run(monkeypatch)
+    linux.maximize_window("0xabc")
+    assert calls == [
+        ["hyprctl", "dispatch", "focuswindow", "address:0xabc"],
+        ["hyprctl", "dispatch", "fullscreen", "1"],
+    ]
+
+
+def test_restore_window_undoes_minimize_by_moving_workspace(monkeypatch):
+    # A regression test for the real bug found by an independent review:
+    # restore_window() used to only handle the minimize case, so calling it
+    # after maximize_window() silently left a window stuck maximized.
+    monitor = {"name": "A", "focused": True, "x": 0, "y": 0, "width": 1000, "height": 1000, "activeWorkspace": {"id": 5}}
+    client = _client("0xabc", workspace_type="special", fullscreen=0)
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        if cmd[:2] == ["hyprctl", "monitors"]:
+            return _completed(cmd, stdout=json.dumps([monitor]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    linux.restore_window("0xabc")
+    dispatch_calls = [c for c in calls if c[:2] == ["hyprctl", "dispatch"]]
+    assert dispatch_calls == [["hyprctl", "dispatch", "movetoworkspacesilent", "5,address:0xabc"]]
+
+
+def test_restore_window_undoes_maximize_by_toggling_fullscreen_off(monkeypatch):
+    # The actual bug: a maximized-but-not-minimized window stayed on its
+    # normal workspace, so the old restore_window() (which only ever moved
+    # workspaces) never touched its fullscreen state at all.
+    client = _client("0xabc", workspace_type="normal", fullscreen=2)
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    linux.restore_window("0xabc")
+    dispatch_calls = [c for c in calls if c[:2] == ["hyprctl", "dispatch"]]
+    assert dispatch_calls == [
+        ["hyprctl", "dispatch", "focuswindow", "address:0xabc"],
+        ["hyprctl", "dispatch", "fullscreen", "1"],
+    ]
+
+
+def test_restore_window_handles_both_minimized_and_maximized(monkeypatch):
+    monitor = {"name": "A", "focused": True, "x": 0, "y": 0, "width": 1000, "height": 1000, "activeWorkspace": {"id": 5}}
+    client = _client("0xabc", workspace_type="special", fullscreen=2)
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        if cmd[:2] == ["hyprctl", "monitors"]:
+            return _completed(cmd, stdout=json.dumps([monitor]))
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    linux.restore_window("0xabc")
+    dispatch_calls = [c for c in calls if c[:2] == ["hyprctl", "dispatch"]]
+    assert ["hyprctl", "dispatch", "movetoworkspacesilent", "5,address:0xabc"] in dispatch_calls
+    assert ["hyprctl", "dispatch", "fullscreen", "1"] in dispatch_calls
+
+
+def test_restore_window_is_a_noop_when_already_normal(monkeypatch):
+    client = _client("0xabc", workspace_type="normal", fullscreen=0)
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[:2] == ["hyprctl", "clients"]:
+            return _completed(cmd, stdout=json.dumps([client]))
+        raise AssertionError(f"unexpected dispatch for an already-restored window: {cmd}")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    assert linux.restore_window("0xabc") == "ok"
+
+
 # -- _dispatch (mainline / Lua fallback) ------------------------------------
 
 
@@ -363,6 +467,15 @@ def test_scroll_horizontal_fallback_uses_arrow_keys(monkeypatch):
 
 
 # -- keyboard ---------------------------------------------------------------------
+
+
+def test_type_text_uses_a_separator_so_a_leading_dash_is_not_parsed_as_a_flag(monkeypatch):
+    # Regression test: confirmed live that `ydotool type -n` (no separator)
+    # is swallowed as an invalid option and types nothing, while
+    # `ydotool type -- -n` correctly types the literal string "-n".
+    calls = _recording_run(monkeypatch)
+    linux.type_text("-n")
+    assert calls == [["ydotool", "type", "--", "-n"]]
 
 
 def test_keycode_rejects_unknown_name():
