@@ -28,9 +28,31 @@ tool names and arguments work on both.
   Linux-only, via `slurp`)
 - `list_windows()` / `active_window()` / `focus_window(address)` — window
   introspection and focus
+- `close_window(address)` — close a window
+- `move_window(address, x, y)` / `resize_window(address, width, height)` —
+  reposition/resize a window. On Linux/Hyprland these only have a visible
+  effect on a *floating* window (see `toggle_floating` below) — this
+  matches mainline Hyprland's own tiled/floating distinction, it's not a
+  limitation specific to this project.
+- `toggle_floating(address)` — tiled ↔ floating (Linux/Hyprland only;
+  Windows windows are always effectively floating, so there's nothing to
+  toggle there)
+- `switch_workspace(workspace)` — switch the active workspace; `workspace`
+  can be a number (`"3"`), a relative move (`"+1"`, `"-1"`), or a
+  special-workspace name (`"special:foo"`) (Linux/Hyprland only — Windows
+  has no equivalent exposed via `pywin32`)
+- `set_window_workspace(address, workspace)` — move a window to a
+  workspace without following it there; combine with `switch_workspace`
+  to build "minimize" (move to e.g. `"special:minimized"`) and "restore"
+  (Linux/Hyprland only)
 - `move_mouse(x, y)` / `click(button, double)` / `click_at(x, y, button, double)`
   — mouse control
-- `type_text(text)` / `key(combo)` — keyboard input
+- `type_text(text)` / `key(combo)` — keyboard input via simulated
+  keystrokes
+- `paste_text(text)` — set the clipboard and paste (`ctrl+v`) instead of
+  typing keystroke-by-keystroke; faster and more reliable for long text or
+  special characters, but overwrites the current clipboard and won't work
+  in fields that block paste (e.g. some password fields)
 - `scroll(amount)` — mouse wheel. On Windows, via `pyautogui`. On Linux,
   real wheel events via `wlrctl` if it's installed (AUR, not in official
   Arch repos: `yay -S wlrctl`); otherwise falls back to Page-Up/Page-Down
@@ -112,17 +134,18 @@ that `ydotoold` does on Linux.
   The `wlrctl` path itself (unit scaling, sign convention) is still an
   unverified best-effort guess from its docs — nothing here had `wlrctl`
   installed to test against.
-- Linux: `focus_window()` assumes mainline Hyprland's plain string dispatch
-  (`hyprctl dispatch focuswindow address:...`). It was not possible to
-  verify this on the machine this project was built on, because that
-  machine runs a heavily customized Hyprland build (the "caelestia"
-  dotfiles) that routes `hyprctl dispatch` through a Lua layer
-  (`hl.dispatch(...)`) with a different, undocumented calling convention —
-  plain dispatch strings fail there with a Lua syntax error. That's a
-  quirk of one nonstandard setup, not mainline Hyprland, so this project
-  doesn't special-case it; but if `focus_window()` throws a Lua-flavored
-  error on your system, this is why, and you're likely on a similarly
-  customized build.
+- Linux: `focus_window()`, `switch_workspace()`, `set_window_workspace()`,
+  `toggle_floating()`, `move_window()`, `resize_window()`, and
+  `close_window()` all try mainline Hyprland's plain-string dispatch first
+  (e.g. `hyprctl dispatch focuswindow address:...`). Some customized
+  Hyprland builds (observed: the "caelestia" dotfiles) route
+  `hyprctl dispatch` through a Lua layer instead, breaking that syntax
+  with an `hl.dispatch(...)` error — when that specific error appears,
+  these functions retry with the equivalent `hl.dsp.*` Lua call
+  (`backends/linux.py`'s `_dispatch()`). This fallback was reverse-engineered
+  against one such machine (by reading its dotfiles' own Lua config and
+  live-testing each call against real windows) and is not based on any
+  documented/stable API, so it may not match other Lua-dispatch builds.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display — not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.
@@ -136,6 +159,8 @@ that `ydotoold` does on Linux.
   translated to `pyautogui` names via a small lookup table in
   `backends/windows.py` — common keys should work, but it hasn't been
   exhaustively checked against every `pyautogui` key name.
+- `paste_text()` overwrites whatever is currently on the clipboard, and
+  does nothing to restore it afterward.
 
 ## Contributing
 

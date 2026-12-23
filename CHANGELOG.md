@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Fuller desktop control on Linux/Hyprland: `switch_workspace`,
+  `set_window_workspace`, `toggle_floating`, `move_window`,
+  `resize_window`, `close_window`, and clipboard-based `paste_text`.
+  All verified live against real windows, including the Lua-dispatch
+  fallback this machine's Hyprland build needs for every one of the
+  new window-management calls.
+- `close_window`, `move_window`, `resize_window`, and `paste_text` on
+  Windows too (untested on real Windows, like the rest of that backend).
+- `CHANGELOG.md`.
 - `CODEOWNERS`.
 - `CONTRIBUTING.md`.
 - MIT license.

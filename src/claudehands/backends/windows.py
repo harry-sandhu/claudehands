@@ -13,10 +13,14 @@ import io
 import json
 
 import pyautogui
+import win32clipboard
+import win32con
 import win32gui
 
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = False
+SUPPORTS_WORKSPACES = False  # no equivalent of Hyprland workspaces exposed here
+SUPPORTS_FLOATING = False  # windows aren't tiled; move/resize always apply
 
 _CLICK_BUTTONS = {"left", "right", "middle"}
 
@@ -93,6 +97,26 @@ def focus_window(address: str) -> str:
     return "ok"
 
 
+def close_window(address: str) -> str:
+    hwnd = int(address, 16) if address.startswith("0x") else int(address)
+    win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+    return "ok"
+
+
+def move_window(address: str, x: int, y: int) -> str:
+    hwnd = int(address, 16) if address.startswith("0x") else int(address)
+    left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+    win32gui.MoveWindow(hwnd, x, y, right - left, bottom - top, True)
+    return "ok"
+
+
+def resize_window(address: str, width: int, height: int) -> str:
+    hwnd = int(address, 16) if address.startswith("0x") else int(address)
+    left, top, _, _ = win32gui.GetWindowRect(hwnd)
+    win32gui.MoveWindow(hwnd, left, top, width, height, True)
+    return "ok"
+
+
 def move_mouse(x: int, y: int) -> None:
     pyautogui.moveTo(x, y)
 
@@ -105,6 +129,18 @@ def click(button: str = "left", double: bool = False) -> None:
 
 def type_text(text: str) -> None:
     pyautogui.write(text)
+
+
+def paste_text(text: str) -> None:
+    """Set the clipboard to `text` via win32clipboard, then press ctrl+v.
+    Clobbers the user's existing clipboard contents."""
+    win32clipboard.OpenClipboard()
+    try:
+        win32clipboard.EmptyClipboard()
+        win32clipboard.SetClipboardText(text, win32con.CF_UNICODETEXT)
+    finally:
+        win32clipboard.CloseClipboard()
+    pyautogui.hotkey("ctrl", "v")
 
 
 def press_combo(mods: list[str], target: str) -> None:

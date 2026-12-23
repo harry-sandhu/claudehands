@@ -41,6 +41,28 @@ def focus_window(address: str) -> str:
 
 
 @mcp.tool()
+def close_window(address: str) -> str:
+    """Close a window by its address."""
+    return _backend.close_window(address)
+
+
+@mcp.tool()
+def move_window(address: str, x: int, y: int) -> str:
+    """Move a window to absolute screen coordinates (x, y). On Linux/Hyprland
+    this only has a visible effect on a floating window -- use toggle_floating
+    first if the window is tiled."""
+    return _backend.move_window(address, x, y)
+
+
+@mcp.tool()
+def resize_window(address: str, width: int, height: int) -> str:
+    """Resize a window to (width, height) pixels. On Linux/Hyprland this
+    only has a visible effect on a floating window -- use toggle_floating
+    first if the window is tiled."""
+    return _backend.resize_window(address, width, height)
+
+
+@mcp.tool()
 def move_mouse(x: int, y: int) -> str:
     """Move the mouse cursor to absolute screen coordinates (x, y)."""
     _backend.move_mouse(x, y)
@@ -69,6 +91,16 @@ def type_text(text: str) -> str:
 
 
 @mcp.tool()
+def paste_text(text: str) -> str:
+    """Set the clipboard to `text` and paste it (ctrl+v). Faster and more
+    reliable than type_text for long text or special characters, but
+    overwrites the current clipboard and won't work in fields that block
+    paste (e.g. some password fields)."""
+    _backend.paste_text(text)
+    return f"pasted {len(text)} chars"
+
+
+@mcp.tool()
 def key(combo: str) -> str:
     """Press a key or key combo, e.g. 'ctrl+s', 'alt+Tab', 'Return', 'Escape'.
     Modifier names: shift, ctrl, alt, logo (super/win), capslock, altgr.
@@ -89,6 +121,33 @@ if getattr(_backend, "SUPPORTS_SCROLL", False):
         """Scroll the mouse wheel. Positive scrolls up, negative scrolls down."""
         _backend.scroll(amount)
         return f"scrolled {amount}"
+
+
+if getattr(_backend, "SUPPORTS_WORKSPACES", False):
+    @mcp.tool()
+    def switch_workspace(workspace: str) -> str:
+        """Switch the active workspace. `workspace` can be a number ("3"),
+        a relative move ("+1", "-1"), or a special-workspace name
+        ("special:foo"). Linux/Hyprland only."""
+        return _backend.switch_workspace(workspace)
+
+    @mcp.tool()
+    def set_window_workspace(address: str, workspace: str) -> str:
+        """Move a window to a workspace without switching to it. Use this to
+        "minimize" (move to a special workspace, e.g. "special:minimized")
+        and to restore it (move back to a normal workspace number).
+        Linux/Hyprland only."""
+        return _backend.set_window_workspace(address, workspace)
+
+
+if getattr(_backend, "SUPPORTS_FLOATING", False):
+    @mcp.tool()
+    def toggle_floating(address: str) -> str:
+        """Toggle a window between tiled and floating. move_window and
+        resize_window only have a visible effect on a floating window.
+        Linux/Hyprland only (Windows windows are always effectively
+        floating, so this isn't needed there)."""
+        return _backend.toggle_floating(address)
 
 
 def main() -> None:
