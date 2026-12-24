@@ -6,11 +6,23 @@ a `_FakeSocket` that records sendall() calls and serves recv() from a
 pre-scripted byte stream, standing in for a compositor's responses.
 """
 
+import socket
 import struct
 
 import pytest
 
 from claudehands.backends import _wayland_input as wi
+
+# This module is only ever used from linux.py, so it's fine for its real
+# constructor (which opens an AF_UNIX socket) to be untestable on a
+# platform without that address family -- confirmed missing on the
+# windows-latest CI runner's Python (`socket` has no `AF_UNIX` attribute
+# there). _bare_pointer() below bypasses __init__ entirely for the
+# button()/axis() tests, so only the handshake tests that call the real
+# constructor need this guard.
+_NEEDS_AF_UNIX = pytest.mark.skipif(
+    not hasattr(socket, "AF_UNIX"), reason="this platform's socket module has no AF_UNIX"
+)
 
 # -- wire-format helpers --------------------------------------------------------
 
@@ -106,6 +118,7 @@ def _patch_socket(monkeypatch, fake_sock):
     monkeypatch.setattr(wi, "_wayland_socket_path", lambda: "/fake/wayland-socket")
 
 
+@_NEEDS_AF_UNIX
 def test_handshake_binds_manager_when_compositor_advertises_it(monkeypatch):
     stream = (
         _global_event(42, wi._MANAGER_INTERFACE, 2) + _global_event(99, "wl_seat", 7) + _callback_done_event()
@@ -120,6 +133,7 @@ def test_handshake_binds_manager_when_compositor_advertises_it(monkeypatch):
     assert wi._MANAGER_INTERFACE.encode() in sent
 
 
+@_NEEDS_AF_UNIX
 def test_handshake_raises_protocol_unavailable_when_manager_not_advertised(monkeypatch):
     stream = _global_event(99, "wl_seat", 7) + _callback_done_event()
     fake_sock = _FakeSocket(stream)
@@ -130,6 +144,7 @@ def test_handshake_raises_protocol_unavailable_when_manager_not_advertised(monke
     assert fake_sock.closed
 
 
+@_NEEDS_AF_UNIX
 def test_handshake_raises_protocol_unavailable_on_connect_failure(monkeypatch):
     class _RefusingSocket(_FakeSocket):
         def connect(self, _):
