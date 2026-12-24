@@ -2,6 +2,7 @@
 name = "claudehands"
 version = "0.1.0"
 description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl; Windows via pyautogui/pywin32)"
+readme = "README.md"
 authors = [
     { name = "harry-sandhu", email = "120314298+harry-sandhu@users.noreply.github.com" }
 ]
@@ -12,6 +13,22 @@ dependencies = [
     "pyautogui>=0.9.54; sys_platform == 'win32'",
     "pywin32>=306; sys_platform == 'win32'",
 ]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Desktop Environment",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/harry-sandhu/claudehands"
+Repository = "https://github.com/harry-sandhu/claudehands"
+Issues = "https://github.com/harry-sandhu/claudehands/issues"
+Changelog = "https://github.com/harry-sandhu/claudehands/blob/master/CHANGELOG.md"
 
 [project.scripts]
 claudehands = "claudehands:main"

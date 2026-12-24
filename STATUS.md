@@ -47,6 +47,16 @@ clicked), not just "the function returned without raising."
   multi-monitor DPI coordinate handling. Both best-effort, not
   independently confirmed.
 
+## Packaged, not yet published
+
+- **PyPI packaging** (classifiers, project URLs, a `publish.yml` workflow
+  using PyPI trusted publishing). The wheel/sdist build and install both
+  verified locally. Not live yet: PyPI trusted publishing needs a
+  one-time step only the project owner can do (claiming the `claudehands`
+  name on pypi.org and adding this repo/workflow as a trusted publisher).
+  Until that happens, `pip install claudehands` / `uvx claudehands` don't
+  work -- install from source as described above.
+
 ## Not built yet
 
 - **Accessibility/element-query on Windows.** `find_elements()` is

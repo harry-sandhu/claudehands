@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- PyPI packaging: classifiers, project URLs, a `readme` field, and a
+  `publish.yml` workflow that builds and publishes on `v*` tags via PyPI
+  trusted publishing (no stored token). Build and install both verified
+  locally (`uv build`, then a clean install into a throwaway venv). Not
+  live yet -- publishing needs a one-time trusted-publisher claim on
+  pypi.org that only the project owner can do; see `STATUS.md`.
 - `install.ps1`: a one-shot installer for Windows, mirroring `install.sh`.
   Installs `uv` if missing (via the official `astral.sh/uv` installer),
   clones/updates the repo, runs `uv sync`, self-tests, and registers the
