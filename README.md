@@ -2,6 +2,8 @@
 
 [![lint](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml)
 [![test](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/harry-sandhu/claudehands)](https://github.com/harry-sandhu/claudehands/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/claudehands)](https://pypi.org/project/claudehands/)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
 A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland):
