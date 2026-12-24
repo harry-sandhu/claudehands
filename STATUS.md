@@ -82,13 +82,28 @@ what you were actually doing. That's no longer true:
 So: on a desktop that's gone fully native-Wayland (increasingly the
 default), nothing claudehands does needs root at all anymore. The
 remaining root requirement is specifically "I need to type into an
-XWayland app," not a blanket requirement for all input. Whether
-competitors like hypruse/hyprcu actually handle XWayland keyboard input
-correctly, or share this same limitation, hasn't been checked -- their
-own technique (a per-call generated keymap over the same protocol) is
-the one tried here, and it didn't avoid the problem on this machine, so
-it's not safe to assume they've solved it either without testing their
-actual code against XWayland directly.
+XWayland app," not a blanket requirement for all input.
+
+This was checked against hypruse directly, not assumed: installed
+hypruse 0.17.0 from PyPI and called its own `input.type_text()` live
+against a real XWayland `xterm` and a real native-Wayland `zenity
+--entry`, on the default (non-named) seat its default/common path uses.
+Reading its source first explains why: on a default seat,
+`type_text()`/`key_combo()` shell out to the real `wtype` binary, the
+same binary and protocol already found broken against XWayland here;
+hypruse's own `VirtualKeyboard` class (used only on a named/second
+seat, for a different reason -- `wtype` can't target a seat) builds its
+keymap with the identical "one keycode per character" technique tried
+here, and a comment in hypruse's own `wire.py` already says why that
+doesn't help XWayland: "XWayland apps read the codes on the seat's
+layout," not whatever keymap the virtual keyboard just uploaded. The
+live test confirmed it: the same `type_text("Hello123")` call produced
+the correct text in `zenity`'s native-Wayland entry field, and
+`^[1223456` -- the same kind of garbled PC101-row keycode output
+documented above -- in the focused XWayland `xterm`. So this isn't a
+competitive gap; it's a limitation of the `zwp_virtual_keyboard_v1`
+protocol against XWayland that at least one other project hits too,
+and claudehands is at least as honest about it.
 
 ## Written, not yet verified
 

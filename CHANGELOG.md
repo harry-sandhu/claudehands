@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `STATUS.md`: confirmed, by installing hypruse 0.17.0 from PyPI and
+  live-testing its own `type_text()` against a real XWayland `xterm`
+  and a real native-Wayland `zenity --entry`, that hypruse's default
+  code path (the real `wtype` binary) shares the same XWayland keycode
+  garbling documented below for claudehands's own root-free keyboard
+  path, rather than leaving it as an open question.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added
