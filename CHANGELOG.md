@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
 ### Changed
 - `STATUS.md`: confirmed, by installing hypruse 0.17.0 from PyPI and
   live-testing its own `type_text()` against a real XWayland `xterm`
