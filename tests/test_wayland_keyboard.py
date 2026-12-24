@@ -9,6 +9,7 @@ compositor's responses. None of this touches a real Wayland socket.
 
 import socket
 import struct
+import sys
 
 import pytest
 
@@ -16,6 +17,17 @@ from claudehands.backends import _wayland_keyboard as wk
 
 _NEEDS_AF_UNIX = pytest.mark.skipif(
     not hasattr(socket, "AF_UNIX"), reason="this platform's socket module has no AF_UNIX"
+)
+
+# set_keymap() unlinks its temp file right after opening it (the standard
+# POSIX idiom for anonymous-ish memory backing -- see its docstring), which
+# Windows refuses: you can't unlink a file another handle still has open
+# there. This module is never used on Windows anyway (only linux.py imports
+# it), so tests that exercise set_keymap() for real are POSIX-only rather
+# than worth reworking the implementation's Unix idiom to accommodate a
+# platform it never runs on.
+_NEEDS_POSIX_TEMPFILE_UNLINK = pytest.mark.skipif(
+    sys.platform == "win32", reason="set_keymap()'s delete-while-open temp file idiom is POSIX-only"
 )
 
 # -- keymap-generation helpers ------------------------------------------------------
@@ -241,6 +253,7 @@ def test_modifiers_sends_bitmask_in_depressed_field():
     assert (latched, locked, group) == (0, 0, 0)
 
 
+@_NEEDS_POSIX_TEMPFILE_UNLINK
 def test_set_keymap_sends_fd_and_skips_reupload_of_unchanged_keymap():
     fake_sock = _FakeSocket()
     keyboard = _bare_keyboard(fake_sock)
@@ -318,6 +331,7 @@ def test_reset_clears_cache_so_next_call_reconnects(monkeypatch):
 # -- public type_text / press_combo / key_down / key_up ------------------------------
 
 
+@_NEEDS_POSIX_TEMPFILE_UNLINK
 def test_type_text_presses_and_releases_each_keycode(monkeypatch):
     wk.reset()
     fake_sock = _FakeSocket()
@@ -331,6 +345,7 @@ def test_type_text_presses_and_releases_each_keycode(monkeypatch):
     wk.reset()
 
 
+@_NEEDS_POSIX_TEMPFILE_UNLINK
 def test_press_combo_sends_modifiers_bracketing_the_target_key(monkeypatch):
     fake_sock = _FakeSocket()
     monkeypatch.setattr(wk, "get_virtual_keyboard", lambda: _bare_keyboard(fake_sock))
@@ -353,6 +368,7 @@ def test_press_combo_sends_modifiers_bracketing_the_target_key(monkeypatch):
     ]
 
 
+@_NEEDS_POSIX_TEMPFILE_UNLINK
 def test_key_down_then_key_up_presses_then_releases(monkeypatch):
     fake_sock = _FakeSocket()
     keyboard = _bare_keyboard(fake_sock)
