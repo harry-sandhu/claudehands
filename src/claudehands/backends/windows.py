@@ -14,6 +14,7 @@ import json
 import time
 
 import pyautogui
+import uiautomation as auto
 import win32api
 import win32clipboard
 import win32con
@@ -25,7 +26,7 @@ SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = False
 SUPPORTS_WORKSPACES = False  # no equivalent of Hyprland workspaces exposed here
 SUPPORTS_FLOATING = False  # windows aren't tiled; move/resize always apply
-SUPPORTS_ACCESSIBILITY = False  # UI Automation isn't implemented here yet
+SUPPORTS_ACCESSIBILITY = True
 
 _CLICK_BUTTONS = {"left", "right", "middle"}
 
@@ -252,3 +253,66 @@ def scroll(amount: int, horizontal: bool = False) -> None:
         pyautogui.hscroll(amount)
     else:
         pyautogui.scroll(amount)
+
+
+# find_elements() uses the `uiautomation` package (ctypes-based, wraps the
+# Windows UI Automation COM API) rather than pywin32: pywin32 doesn't expose
+# UIA's COM interfaces, and this is the standard pure-Python way to get them
+# without generating a COM typelib. Unlike Linux's AT-SPI path (which needs
+# Atspi.CoordType.WINDOW plus the window's hyprctl position, because Wayland
+# clients can't report their own absolute screen position), UIA's
+# BoundingRectangle is already in absolute screen coordinates -- no
+# compositor-side correction needed here.
+#
+# WalkControl() traverses the "control view" of the UIA tree, which already
+# filters out most non-interactive elements, same spirit as AT-SPI's
+# accessible-object tree. A depth/count cap guards against pathologically
+# large or slow trees (some apps build their UIA tree lazily and can be slow
+# to enumerate) -- there's no subprocess here to put a hard timeout around,
+# unlike the AT-SPI path.
+_MAX_ELEMENTS = 2000
+_MAX_DEPTH = 25
+
+
+def find_elements(address: str, role: str | None = None, name_contains: str | None = None) -> str:
+    """Return every UI Automation element of the window at `address` whose
+    control type contains `role` (case-insensitive substring, e.g.
+    "button", "edit", "menu") and/or whose name contains `name_contains`
+    (case-insensitive substring), as a JSON list of
+    {role, name, at: [x, y], size: [w, h]} -- `at`/`size` are already in
+    absolute screen coordinates, ready to pass to click_at()/move_mouse().
+    Pass neither filter to list everything in the window (can be large).
+
+    Role names come from UI Automation's ControlTypeName (e.g. "Button",
+    "Edit"), which don't match Linux's AT-SPI role names (e.g. "push
+    button") -- these are platform-specific accessibility vocabularies,
+    not something this project can unify.
+    """
+    hwnd = _hwnd(address)
+    try:
+        root = auto.ControlFromHandle(hwnd)
+    except Exception as e:
+        raise RuntimeError(f"couldn't get a UI Automation element for this window: {e}") from e
+    if root is None:
+        raise RuntimeError(
+            f"no UI Automation element found for window {address!r} -- it may have closed, "
+            "or the window handle is invalid"
+        )
+
+    results: list[dict[str, object]] = []
+    for control, _depth in auto.WalkControl(root, includeTop=True, maxDepth=_MAX_DEPTH):
+        if len(results) >= _MAX_ELEMENTS:
+            break
+        ctrl_role = control.ControlTypeName.removesuffix("Control")
+        if role and role.lower() not in ctrl_role.lower():
+            continue
+        name = control.Name or ""
+        if name_contains and name_contains.lower() not in name.lower():
+            continue
+        rect = control.BoundingRectangle
+        width = rect.right - rect.left
+        height = rect.bottom - rect.top
+        if width <= 0 or height <= 0:
+            continue
+        results.append({"role": ctrl_role, "name": name, "at": [rect.left, rect.top], "size": [width, height]})
+    return json.dumps(results)

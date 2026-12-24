@@ -71,9 +71,12 @@ called out throughout this README.
   elements inside a window by accessibility role and/or name (both
   case-insensitive substrings) instead of guessing coordinates from a
   screenshot; returns `{role, name, at, size}` with `at`/`size` already
-  in absolute screen coordinates, ready for `click_at`/`move_mouse`
-  (Linux/Hyprland only, and only for apps that expose an AT-SPI
-  accessibility tree; see Known limitations)
+  in absolute screen coordinates, ready for `click_at`/`move_mouse`.
+  On Linux, via AT-SPI, and only for apps that expose an AT-SPI
+  accessibility tree. On Windows, via UI Automation. Role names are
+  platform-specific accessibility vocabularies (AT-SPI's "push button"
+  vs. UI Automation's "Button") and aren't unified between the two; see
+  Known limitations
 - `get_mouse_position()`: the cursor's current absolute coordinates, e.g.
   to verify a `move_mouse`/`drag` actually landed where requested
 - `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`:
@@ -290,18 +293,21 @@ this is the one platform with no confirmed working install yet.
   exhaustively checked against every `pyautogui` key name.
 - `paste_text()` overwrites whatever is currently on the clipboard, and
   does nothing to restore it afterward.
-- `find_elements()` (Linux/Hyprland only) only works for apps that expose
-  an AT-SPI accessibility tree in the first place; not every app does.
-  GTK/Qt apps generally do. Electron/Chromium apps (VS Code, Chrome,
-  Slack, Discord, ...) generally *don't*, unless launched with
-  accessibility force-enabled (e.g. `--force-renderer-accessibility` for
+- `find_elements()` on Linux (AT-SPI) only works for apps that expose an
+  accessibility tree in the first place; not every app does. GTK/Qt apps
+  generally do. Electron/Chromium apps (VS Code, Chrome, Slack, Discord,
+  ...) generally *don't*, unless launched with accessibility
+  force-enabled (e.g. `--force-renderer-accessibility` for
   Chromium-based apps), which this project doesn't do for you. When a
   window has no AT-SPI application, `find_elements()` raises a clear
   error naming it rather than returning nothing: that's the target
-  app's limitation, not a bug here. No Windows equivalent yet (would
-  need UI Automation, a separate, substantial platform-specific effort);
-  screenshot + visually locate the target is the current workaround
-  there.
+  app's limitation, not a bug here.
+- `find_elements()` on Windows (UI Automation, via the `uiautomation`
+  package) is written against its documented API but, like the rest of
+  the Windows backend, hasn't been run on a real Windows machine yet.
+  Some apps' UIA trees are slow to enumerate; a depth/element cap guards
+  against pathologically large trees but hasn't been tuned against a
+  real slow app.
 
 ## Tests
 

@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `find_elements()` on Windows, via the `uiautomation` package (UI
+  Automation's COM API). Same contract as the Linux/AT-SPI version:
+  filter by role/name substring, get back absolute screen coordinates
+  ready for `click_at()`/`move_mouse()`. Unlike AT-SPI on Wayland,
+  UI Automation's `BoundingRectangle` is already absolute, so no
+  window-position correction is needed. A depth/element cap guards
+  against pathologically large or slow UIA trees. Role names are UI
+  Automation's own vocabulary (e.g. "Button") and don't match AT-SPI's
+  (e.g. "push button") -- not unified between platforms. Written against
+  documented APIs; not yet run on a real Windows machine, like the rest
+  of that backend. `scripts/windows_smoke_test.py` now exercises it too.
 - PyPI packaging: classifiers, project URLs, a `readme` field, and a
   `publish.yml` workflow that builds and publishes on `v*` tags via PyPI
   trusted publishing (no stored token). Build and install both verified

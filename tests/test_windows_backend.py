@@ -314,3 +314,66 @@ def test_restore_window_calls_show_window_restore(monkeypatch):
     monkeypatch.setattr(windows.win32gui, "ShowWindow", lambda hwnd, flag: calls.append((hwnd, flag)), raising=False)
     windows.restore_window("0x10")
     assert calls == [(16, windows.win32con.SW_RESTORE)]
+
+
+# -- find_elements ------------------------------------------------------------------
+
+
+class _FakeRect:
+    def __init__(self, left, top, right, bottom):
+        self.left, self.top, self.right, self.bottom = left, top, right, bottom
+
+
+class _FakeControl:
+    def __init__(self, control_type_name, name, rect):
+        self.ControlTypeName = control_type_name
+        self.Name = name
+        self.BoundingRectangle = rect
+
+
+def _stub_walk(monkeypatch, controls):
+    monkeypatch.setattr(windows.auto, "ControlFromHandle", lambda hwnd: controls[0], raising=False)
+    monkeypatch.setattr(
+        windows.auto, "WalkControl", lambda root, includeTop, maxDepth: ((c, 0) for c in controls), raising=False
+    )
+
+
+def test_find_elements_filters_by_role_and_name_case_insensitively(monkeypatch):
+    controls = [
+        _FakeControl("ButtonControl", "Save", _FakeRect(0, 0, 50, 20)),
+        _FakeControl("EditControl", "Filename", _FakeRect(0, 30, 50, 50)),
+    ]
+    _stub_walk(monkeypatch, controls)
+
+    result = json.loads(windows.find_elements("0x10", role="button"))
+    assert result == [{"role": "Button", "name": "Save", "at": [0, 0], "size": [50, 20]}]
+
+    result = json.loads(windows.find_elements("0x10", name_contains="file"))
+    assert result == [{"role": "Edit", "name": "Filename", "at": [0, 30], "size": [50, 20]}]
+
+
+def test_find_elements_skips_zero_size_elements(monkeypatch):
+    controls = [
+        _FakeControl("PaneControl", "Invisible", _FakeRect(0, 0, 0, 0)),
+        _FakeControl("ButtonControl", "Visible", _FakeRect(0, 0, 10, 10)),
+    ]
+    _stub_walk(monkeypatch, controls)
+
+    result = json.loads(windows.find_elements("0x10"))
+    assert len(result) == 1
+    assert result[0]["name"] == "Visible"
+
+
+def test_find_elements_raises_when_no_root_control(monkeypatch):
+    monkeypatch.setattr(windows.auto, "ControlFromHandle", lambda hwnd: None, raising=False)
+    with pytest.raises(RuntimeError):
+        windows.find_elements("0x10")
+
+
+def test_find_elements_wraps_control_from_handle_errors(monkeypatch):
+    def raise_err(hwnd):
+        raise OSError("window gone")
+
+    monkeypatch.setattr(windows.auto, "ControlFromHandle", raise_err, raising=False)
+    with pytest.raises(RuntimeError):
+        windows.find_elements("0x10")

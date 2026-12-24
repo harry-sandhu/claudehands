@@ -137,6 +137,16 @@ if full:
         f.write(full)
     print(f"  Saved claudehands_fullscreen_screenshot.png ({len(full)} bytes).")
 
+print("\nAccessibility test: find_elements() on the Notepad window...")
+elements = check("find_elements (no filter)", lambda: json.loads(backend.find_elements(address)))
+if elements:
+    print(f"  Found {len(elements)} UI Automation element(s). First few: {elements[:3]}")
+edit_elements = check(
+    "find_elements (role='edit')", lambda: json.loads(backend.find_elements(address, role="edit"))
+)
+if edit_elements:
+    print(f"  Found {len(edit_elements)} element(s) with role containing 'edit' -- Notepad's text area should be one.")
+
 print("\nWindow-state test: minimize -> restore -> maximize -> restore...")
 hwnd = backend._hwnd(address)
 check("minimize_window", lambda: backend.minimize_window(address))
