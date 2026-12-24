@@ -18,7 +18,12 @@ windows, not just written to spec:
   support it -- see the note below this list; this specific path is new
   and has less real-world mileage than the rest of this section.
 - Keyboard: type text, key combos, hold/release (`key_down`/`key_up`),
-  paste via clipboard
+  paste via clipboard. Against native Wayland windows, these now prefer
+  a root-free path (`_wayland_keyboard.py`, a direct
+  `zwp_virtual_keyboard_v1` client) over ydotool, falling back to
+  ydotool automatically if the compositor doesn't support it; against
+  XWayland windows they always use ydotool -- see the note below this
+  list for why.
 - Window management: list, focus, close, move, resize, minimize,
   maximize, restore, tiled/floating toggle, workspace switching
 - Clipboard read/write
@@ -42,6 +47,21 @@ one machine, not the years of incidental real-world use the ydotool
 path above has had. Treat it as verified-but-young, not
 equally-battle-tested, until it's been exercised across more apps and
 compositor versions.
+
+The root-free keyboard path (`_wayland_keyboard.py`) was verified the
+same way: typing a real string (letters, digits, punctuation, a Euro
+sign and an emoji) into a real `zenity` entry field, reading the
+dialog's on-screen contents back via a screenshot, and separately
+confirming `press_combo`'s named-key path by selecting-all and
+backspacing through a real field. It does *not* work against XWayland
+windows, and this isn't a guess either: typing into a real `xterm` was
+confirmed to come out as garbage (XWayland decoding against its own
+default keymap instead of the one this module uploads), so XWayland
+windows are routed to ydotool automatically via
+`_focused_window_is_xwayland()`. Like the pointer path, this is one
+implementing session's testing on one machine -- verified-but-young for
+native Wayland, confirmed-unworkable (by design, routed around) for
+XWayland.
 
 ## Written, not yet verified
 

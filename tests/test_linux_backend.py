@@ -606,10 +606,46 @@ def test_scroll_horizontal_fallback_uses_arrow_keys(monkeypatch):
 # -- keyboard ---------------------------------------------------------------------
 
 
+def test_focused_window_is_xwayland_reads_hyprctl_field(monkeypatch):
+    calls = _recording_run(monkeypatch, stdout=json.dumps({"xwayland": True}))
+    assert linux._focused_window_is_xwayland() is True
+    assert calls == [["hyprctl", "activewindow", "-j"]]
+
+
+def test_focused_window_is_xwayland_false_for_native_wayland_window(monkeypatch):
+    _recording_run(monkeypatch, stdout=json.dumps({"xwayland": False}))
+    assert linux._focused_window_is_xwayland() is False
+
+
+def test_focused_window_is_xwayland_defaults_true_on_bad_json(monkeypatch):
+    # Confirmed-correct ydotool must win over a path that can silently type
+    # the wrong thing, so any detection failure defaults to "assume xwayland".
+    _recording_run(monkeypatch, stdout="not json")
+    assert linux._focused_window_is_xwayland() is True
+
+
+def test_focused_window_is_xwayland_defaults_true_on_hyprctl_failure(monkeypatch):
+    _recording_run(monkeypatch, returncode=1, stdout="", stderr="no active window")
+    assert linux._focused_window_is_xwayland() is True
+
+
+def test_type_text_skips_root_free_path_on_xwayland(monkeypatch):
+    monkeypatch.setattr(linux, "_focused_window_is_xwayland", lambda: True)
+
+    def fail(*args, **kwargs):
+        raise AssertionError("root-free keyboard path must not be tried on xwayland")
+
+    monkeypatch.setattr(linux._wayland_keyboard, "type_text", fail)
+    calls = _recording_run(monkeypatch)
+    linux.type_text("hello")
+    assert calls == [["ydotool", "type", "--", "hello"]]
+
+
 def test_type_text_uses_a_separator_so_a_leading_dash_is_not_parsed_as_a_flag(monkeypatch):
     # Regression test: confirmed live that `ydotool type -n` (no separator)
     # is swallowed as an invalid option and types nothing, while
     # `ydotool type -- -n` correctly types the literal string "-n".
+    monkeypatch.setattr(linux, "_focused_window_is_xwayland", lambda: True)
     calls = _recording_run(monkeypatch)
     linux.type_text("-n")
     assert calls == [["ydotool", "type", "--", "-n"]]
@@ -627,6 +663,7 @@ def test_plus_keycode_is_usable_since_literal_plus_is_the_combo_separator():
 
 
 def test_key_down_sends_press_only(monkeypatch):
+    monkeypatch.setattr(linux, "_focused_window_is_xwayland", lambda: True)
     calls = _recording_run(monkeypatch)
     linux.key_down(["ctrl"], "plus")
     ctrl, plus = linux._keycode("ctrl"), linux._keycode("plus")
@@ -634,6 +671,7 @@ def test_key_down_sends_press_only(monkeypatch):
 
 
 def test_key_up_sends_release_only_in_reverse_order(monkeypatch):
+    monkeypatch.setattr(linux, "_focused_window_is_xwayland", lambda: True)
     calls = _recording_run(monkeypatch)
     linux.key_up(["ctrl"], "plus")
     ctrl, plus = linux._keycode("ctrl"), linux._keycode("plus")

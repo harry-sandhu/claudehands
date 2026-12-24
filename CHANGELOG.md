@@ -5,6 +5,40 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Root-free keyboard input for native Wayland windows, via a new
+  `_wayland_keyboard.py`: a direct `zwp_virtual_keyboard_v1` client
+  (stdlib `socket`/`struct` only, reusing `_wayland_input.py`'s
+  low-level wire-framing helpers) that `type_text()`/`press_combo()`/
+  `key_down()`/`key_up()` now prefer over ydotool. Uses the technique
+  the competing project "hypruse" uses (confirmed by reading its source):
+  a fresh, self-contained XKB keymap generated per `type_text()` call,
+  where every keycode maps directly to the exact character wanted, plus
+  a second long-lived keymap for named keys/modifier combos. Live-tested
+  end-to-end against a real `zenity` entry field: typed text (letters,
+  digits, punctuation, a Euro sign, an emoji) read back correctly from a
+  screenshot, and `press_combo`'s ctrl+a / backspace correctly
+  selected-and-replaced existing text. Also found and fixed a real bug
+  during this work: the Wayland wire protocol's `key` request argument
+  is an evdev scancode, which the compositor maps to an XKB keycode by
+  adding 8, not the XKB keycode itself -- sending the XKB keycode
+  unadjusted silently typed nothing, with no protocol error.
+
+  This does **not** work against XWayland windows: live-testing against
+  a real `xterm` found XWayland decodes key events against its own
+  independent, already-loaded X11 keymap instead of the one uploaded via
+  `zwp_virtual_keyboard_v1`, regardless of whether the keymap is swapped
+  in place on a long-lived virtual-keyboard object or uploaded fresh on
+  a brand-new one per call -- both produced the same class of garbled
+  output. This is the same failure class already documented for `wtype`
+  in linux.py's module docstring, now confirmed to be a more fundamental
+  XWayland limitation rather than a stale-keymap-swap bug specific to
+  wtype's technique. XWayland windows are therefore routed to ydotool
+  automatically, via a new `_focused_window_is_xwayland()` helper that
+  asks `hyprctl` which kind of surface currently has focus -- this keeps
+  every XWayland app exactly as correct as before, while native Wayland
+  apps (increasingly the common case) get the root-free path. See
+  `STATUS.md` for how this is scoped, and `_wayland_keyboard.py`'s module
+  docstring for the full technical account.
 - Root-free mouse buttons and scroll, via a new `_wayland_input.py`: a
   direct `zwlr_virtual_pointer_v1` client (stdlib `socket`/`struct` only,
   no third-party dependency) that `click()`/`drag()` now prefer over
@@ -16,11 +50,13 @@ All notable changes to this project are documented in this file.
   automatically if the compositor doesn't advertise the protocol, or if
   an established connection breaks mid-session. Absolute cursor
   positioning (`move_mouse()`) is untouched -- it already went through
-  Hyprland's own root-free `movecursor` dispatch. Keyboard input stays on
-  ydotool entirely; this project already found the sibling
-  virtual-keyboard protocol unreliable against XWayland apps (see
-  linux.py's module docstring), so replacing it would need its own
-  independent live-testing effort, not a copy of this change. Live-tested
+  Hyprland's own root-free `movecursor` dispatch. Keyboard input stayed
+  on ydotool entirely at the time this was written; this project had
+  already found the sibling virtual-keyboard protocol unreliable against
+  XWayland apps (see linux.py's module docstring), so replacing it needed
+  its own independent live-testing effort, not a copy of this change --
+  see the root-free keyboard entry above, added later in this same
+  release, for how that effort turned out. Live-tested
   end-to-end against real apps: a real `zenity` dialog's button closed it
   when clicked through the new path; dragging across a real text field's
   contents and reading the clipboard back confirmed the expected text was

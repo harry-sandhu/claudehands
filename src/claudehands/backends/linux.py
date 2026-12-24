@@ -1,19 +1,38 @@
 """Linux/Wayland (Hyprland) backend: grim/slurp, ydotool, hyprctl,
 wl-clipboard.
 
-All keyboard input (type_text, press_combo, and the scroll() fallback)
-goes through ydotool, which injects raw evdev events via /dev/uinput --
-not wtype, which was the original choice here but turned out to be
-unreliable against XWayland clients (confirmed live: a Wine game and a
-plain xterm both received *a* keystroke per call -- hyprctl confirmed
-real focus, and wtype's own exit code was 0 -- but the wrong character,
-including empty/control bytes, arrived instead of what was sent). ydotool
-goes through the kernel uinput layer like a real keyboard device, so
-XWayland and native Wayland clients see it identically; the same test
-against both confirmed correct delivery. wtype's approach (a transient
-xkb keymap uploaded per call via the virtual-keyboard Wayland protocol)
-is the likely cause: XWayland appears not to always pick up each
-transient keymap swap, so it decodes key events against a stale mapping.
+Keyboard input (type_text, press_combo, key_down, key_up) prefers a
+root-free path -- _wayland_keyboard.py's direct zwp_virtual_keyboard_v1
+client (no uinput, no daemon, no root) -- but only against native
+Wayland windows; XWayland windows go straight to ydotool instead, which
+injects raw evdev events via /dev/uinput, since XWayland clients were
+confirmed to decode root-free keyboard input incorrectly (see below).
+_focused_window_is_xwayland() picks which path a given call uses, by
+asking hyprctl which kind of surface currently has focus.
+
+Earlier attempts at root-free keyboard input for XWayland were wtype
+(the original choice here) and then this project's own
+_wayland_keyboard.py, both of which speak the same
+zwp_virtual_keyboard_v1 protocol. Both were confirmed live to produce
+the wrong characters against XWayland clients: wtype against a Wine game
+and a plain xterm (hyprctl confirmed real focus, wtype's own exit code
+was 0, but empty/control/wrong bytes arrived instead of what was sent),
+and _wayland_keyboard.py against a plain xterm with two different
+upload strategies -- swapping a shared keymap in place on a long-lived
+virtual-keyboard object, and uploading a brand-new keymap on a
+brand-new virtual-keyboard object for every call. Both strategies
+produced the exact same class of garbage (e.g. typing produced literal
+PC101-row text like "\x1b1223453627890-" instead of the string sent),
+which rules out a stale-keymap-swap bug as the cause and points at
+something more fundamental: XWayland appears not to dynamically apply
+*any* keymap uploaded via zwp_virtual_keyboard_v1 at all, regardless of
+how or when it's uploaded, and instead decodes incoming key events
+against its own independent, already-loaded X11 keymap. ydotool is
+unaffected because it injects at the kernel evdev level, which
+XWayland's keymap does stay in sync with, the same way a real
+keyboard's hotplug does -- confirmed live, the same test strings
+round-tripped correctly through ydotool against the same XWayland xterm.
+
 Mouse buttons (click/drag) and scroll prefer a root-free path instead:
 `click()`/`drag()` go through _wayland_input.py's direct
 zwlr_virtual_pointer_v1 client (no uinput, no daemon, no root -- an
@@ -46,7 +65,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import _wayland_input
+from . import _wayland_input, _wayland_keyboard
 from ._common import waypoints
 
 SUPPORTS_SCROLL = True
@@ -534,7 +553,47 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
         _release_button(button, via_virtual_pointer)
 
 
+def _focused_window_is_xwayland() -> bool:
+    """True if the currently focused window is an XWayland surface, or if
+    that can't be determined. The root-free virtual-keyboard path
+    (_wayland_keyboard.py) only works correctly against native Wayland
+    clients -- confirmed live, by typing into a real xterm (XWayland) and
+    a real zenity dialog (native Wayland) and reading back what each
+    actually received. XWayland does not dynamically pick up a keymap
+    uploaded via zwp_virtual_keyboard_v1: it decodes incoming key events
+    against its own independent, non-reloading X11 keymap instead, so
+    every typed character comes out as whatever that default layout
+    happens to assign to the same raw keycode (observed: typing produced
+    PC101-row garbage like "\\x1b1223453627890-" instead of the intended
+    text). This reproduced identically whether the keymap was swapped in
+    place on a long-lived virtual-keyboard object or uploaded fresh on a
+    brand-new one per call, ruling out a simple stale-object bug and
+    pointing at XWayland's own keymap handling as the real limit.
+    ydotool (/dev/uinput) is unaffected, since it injects at the kernel
+    evdev level, which XWayland's keymap does stay in sync with the same
+    way a real keyboard's hotplug does. Defaulting to True (xwayland) on
+    any detection failure picks the always-correct ydotool path over a
+    path that can silently type the wrong thing."""
+    try:
+        result = _run(["hyprctl", "activewindow", "-j"])
+        if result.returncode != 0:
+            return True
+        return bool(json.loads(result.stdout).get("xwayland", True))
+    except (OSError, ValueError):
+        return True
+
+
 def type_text(text: str) -> None:
+    if _focused_window_is_xwayland():
+        _require_ok(_run(["ydotool", "type", "--", text]), "ydotool type")
+        return
+    try:
+        _wayland_keyboard.type_text(text)
+        return
+    except _wayland_keyboard.ProtocolUnavailable:
+        pass
+    except OSError:
+        _wayland_keyboard.reset()
     # "--" ends option parsing, same as the wl-copy call in paste_text --
     # without it, text starting with "-" (e.g. "-n") is parsed as a
     # ydotool flag instead of typed literally: confirmed live, `ydotool
@@ -574,6 +633,14 @@ def paste_text(text: str, mods: list[str] | None = None, target: str = "v") -> N
 
 def press_combo(mods: list[str], target: str) -> None:
     """mods/target use xkbcommon-ish names: shift, ctrl, alt, logo, capslock, altgr."""
+    if not _focused_window_is_xwayland():
+        try:
+            _wayland_keyboard.press_combo(mods, target)
+            return
+        except _wayland_keyboard.ProtocolUnavailable:
+            pass
+        except OSError:
+            _wayland_keyboard.reset()
     mod_codes = [_keycode(m) for m in mods]
     target_code = _keycode(target)
     seq = [f"{c}:1" for c in mod_codes]
@@ -588,7 +655,26 @@ def key_down(mods: list[str], target: str) -> None:
     other actions -- e.g. holding an arrow key while taking a screenshot to
     capture continuous/held-key-driven behavior (this is exactly what an
     earlier manual workaround via raw shell ydotool calls was for, before
-    this pair of tools existed)."""
+    this pair of tools existed).
+
+    key_down()/key_up() are independent top-level calls, not a single
+    held connection, so there's one narrow edge case worth knowing about:
+    if the root-free path handles key_down() but then a transient error
+    forces key_up() onto the ydotool fallback (or vice versa), the key
+    could end up released through a different virtual input device than
+    the one that pressed it. In practice this needs a socket failure to
+    land in the brief window between the two calls, and the root-free
+    path's own "unavailable" state is cached process-wide after the first
+    failure, so both calls almost always agree. Not engineered around
+    further here; see _wayland_keyboard.py and STATUS.md."""
+    if not _focused_window_is_xwayland():
+        try:
+            _wayland_keyboard.key_down(mods, target)
+            return
+        except _wayland_keyboard.ProtocolUnavailable:
+            pass
+        except OSError:
+            _wayland_keyboard.reset()
     mod_codes = [_keycode(m) for m in mods]
     target_code = _keycode(target)
     seq = [f"{c}:1" for c in mod_codes] + [f"{target_code}:1"]
@@ -597,7 +683,16 @@ def key_down(mods: list[str], target: str) -> None:
 
 def key_up(mods: list[str], target: str) -> None:
     """Release a key/combo previously held with key_down(). Pass the same
-    mods/target."""
+    mods/target. See key_down()'s docstring for the one edge case around
+    mixing mechanisms between a key_down()/key_up() pair."""
+    if not _focused_window_is_xwayland():
+        try:
+            _wayland_keyboard.key_up(mods, target)
+            return
+        except _wayland_keyboard.ProtocolUnavailable:
+            pass
+        except OSError:
+            _wayland_keyboard.reset()
     mod_codes = [_keycode(m) for m in mods]
     target_code = _keycode(target)
     seq = [f"{target_code}:0"] + [f"{c}:0" for c in reversed(mod_codes)]
