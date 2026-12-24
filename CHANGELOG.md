@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Confirmed `v0.2.0`'s PyPI publish actually went live (trusted
+  publishing fired for the first time on tagging it): `pip install
+  claudehands` / `uvx claudehands` work for real now, verified with a
+  clean-venv install straight from PyPI. Documented `uvx`-based MCP
+  registration as an alternative to cloning in both the Linux and
+  Windows manual-install sections, and updated `STATUS.md` accordingly.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

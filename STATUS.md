@@ -1,7 +1,7 @@
 # Status
 
 Plain summary of what's actually proven to work, what's written but
-unproven, and what's not built at all. Updated as of `v0.1.0`
+unproven, and what's not built at all. Updated as of `v0.2.0`
 (2026-12-24). See `CHANGELOG.md` for the detailed history and
 `README.md`'s "Known limitations" for per-feature caveats.
 
@@ -56,15 +56,12 @@ clicked), not just "the function returned without raising."
   `BRLTTY`), not invented here, but this project's own install script
   applying it hasn't been confirmed end-to-end on a clean system yet.
 
-## Packaged, not yet published
+## Published
 
-- **PyPI packaging** (classifiers, project URLs, a `publish.yml` workflow
-  using PyPI trusted publishing). The wheel/sdist build and install both
-  verified locally. Not live yet: PyPI trusted publishing needs a
-  one-time step only the project owner can do (claiming the `claudehands`
-  name on pypi.org and adding this repo/workflow as a trusted publisher).
-  Until that happens, `pip install claudehands` / `uvx claudehands` don't
-  work -- install from source as described above.
+- **PyPI**: `pip install claudehands` works -- published via trusted
+  publishing (no token stored anywhere) when `v0.2.0` was tagged.
+  Verified with a real install into a clean virtualenv straight from
+  PyPI, not just the local build check.
 
 ## Not built yet
 

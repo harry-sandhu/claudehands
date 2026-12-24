@@ -118,7 +118,7 @@ called out throughout this README.
 ### Linux (one command)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.1.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.2.0/install.sh | bash
 ```
 
 This checks for `git` first, clones the repo, installs missing dependencies
@@ -182,6 +182,18 @@ systemctl --user enable --now ydotool.service
 claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehands
 ```
 
+claudehands is also on PyPI, so instead of cloning, you can register it
+directly via `uvx` (no local checkout needed):
+
+```bash
+claude mcp add claudehands --scope user -- uvx claudehands
+```
+
+This only replaces getting the Python package itself.
+`grim`/`slurp`/`ydotool`/`hyprctl` and the `input` group/udev setup from
+above are still on you either way -- `uvx`/`pip` can't install system
+packages or touch `/dev/uinput` permissions.
+
 ### Windows
 
 ```powershell
@@ -208,6 +220,13 @@ git clone https://github.com/harry-sandhu/claudehands.git
 cd claudehands
 uv sync
 claude mcp add claudehands --scope user -- uv --directory "$PWD" run claudehands
+```
+
+claudehands is also on PyPI, so instead of cloning, you can register it
+directly via `uvx` (no local checkout needed):
+
+```powershell
+claude mcp add claudehands --scope user -- uvx claudehands
 ```
 
 Verify the Python package itself works before relying on it through Claude
