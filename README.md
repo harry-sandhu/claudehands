@@ -119,13 +119,15 @@ curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.1.0/ins
 ```
 
 This checks for `git` first, clones the repo, installs missing dependencies
-(Arch/pacman only; on other distros, install `grim slurp ydotool hyprland
-uv wl-clipboard` yourself first; the script prints the Debian/Ubuntu or
-Fedora package-name differences if it detects `apt`/`dnf`), runs `uv sync`,
+via `pacman`, `apt-get`, or `dnf` (whichever it finds), runs `uv sync`,
 sets up `ydotoold`, runs a self-test (screenshot + window listing, to prove
 `grim`/`hyprctl`/the Python package actually work, not just that the
 script didn't error), and registers the MCP server with Claude Code at
-user scope.
+user scope. One package it will not install for you on Debian/Ubuntu or
+Fedora: Hyprland itself. Those distros don't reliably package it, so if
+`hyprctl` is missing the script stops and points you at
+[Hyprland's own install docs](https://wiki.hyprland.org/Getting-Started/Installation/)
+rather than guessing a package name that might not exist on your release.
 
 Two things it genuinely cannot do for you, because Linux doesn't allow it:
 
@@ -171,12 +173,24 @@ claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehan
 
 ### Windows
 
-No installer script yet; do it by hand, and expect to debug something
-(see the untested-software warning above).
+```powershell
+irm https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.ps1 | iex
+```
 
-Requires **Python 3.12+** and **`uv`** on PATH first. No sudo/admin step or
-relogin is needed on Windows: `pyautogui`/`pywin32` don't need the special
-permissions that `ydotoold` does on Linux.
+This checks for `git`, installs `uv` if it's missing (via the official
+`astral.sh/uv` installer), clones the repo, runs `uv sync`, runs a
+self-test, and registers the MCP server with Claude Code at user scope.
+No sudo/admin step or relogin is needed on Windows: `pyautogui`/`pywin32`
+don't need the special permissions that `ydotoold` does on Linux. Expect
+to debug something anyway (see the untested-software warning above): this
+script itself has never been run on a real Windows machine, only written
+against documented PowerShell/`uv` behavior.
+
+#### Manual install (Windows)
+
+If you'd rather see every step:
+
+Requires **Python 3.12+** and **`uv`** on PATH first.
 
 ```powershell
 git clone https://github.com/harry-sandhu/claudehands.git

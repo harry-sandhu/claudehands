@@ -29,12 +29,13 @@ clicked), not just "the function returned without raising."
 
 ## Written, not yet verified
 
-- **The entire Windows backend** (`pyautogui` + `pywin32`). It's
-  written against those libraries' documented APIs and has unit tests
-  (run in CI against the real packages, not just mocks), but nobody
-  has run it against a real Windows desktop. `scripts/windows_smoke_test.py`
-  exists specifically to get that first real run; see README for how
-  to use it.
+- **The entire Windows backend** (`pyautogui` + `pywin32`), and its
+  installer (`install.ps1`). Both are written against documented APIs
+  and have CI coverage (the backend's unit tests run against the real
+  packages, not just mocks; the installer's script is only syntax-checked
+  by CI, never actually run), but nobody has run either against a real
+  Windows desktop. `scripts/windows_smoke_test.py` exists specifically to
+  get that first real run; see README for how to use it.
 - **Compositors other than Hyprland.** `grim`/`slurp` use standard
   Wayland protocols and should work elsewhere; `ydotool` talks to the
   kernel directly and is compositor-agnostic. Neither has actually been
@@ -51,8 +52,6 @@ clicked), not just "the function returned without raising."
 - **Accessibility/element-query on Windows.** `find_elements()` is
   Linux-only; a Windows equivalent would need UI Automation, which is
   its own separate effort, not an extension of the Linux one.
-- **A Windows installer script.** Linux has one (`install.sh`);
-  Windows setup is still manual steps in the README.
 - **Nothing beyond this project's own repo has reviewed it.** No
   packaging on a distro's repos, no listing anywhere else. It's a
   standalone MCP server you point Claude Code at from source.

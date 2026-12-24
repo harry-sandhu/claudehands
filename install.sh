@@ -46,7 +46,7 @@ fi
 # the credential for the rest of this run (subject to your system's sudo
 # timeout, typically several minutes), so in practice this means one
 # password prompt even though two separate steps may use sudo.
-if { [ "${#missing[@]}" -gt 0 ] && need pacman; } || $needs_group_change; then
+if { [ "${#missing[@]}" -gt 0 ] && { need pacman || need apt-get || need dnf; }; } || $needs_group_change; then
     log "sudo password needed below (package install and/or group membership)"
     sudo -v || die "sudo authentication failed"
 fi
@@ -65,14 +65,47 @@ if [ "${#missing[@]}" -gt 0 ]; then
             esac
         done
         sudo pacman -S --needed --noconfirm "${pkgs[@]}" || die "pacman install failed; install manually: ${missing[*]}"
-    else
-        hint=""
-        if need apt-get; then
-            hint=" On Debian/Ubuntu, package names differ: wl-clipboard (not wl-copy), hyprland (not hyprctl); the rest match (grim slurp ydotool uv)."
-        elif need dnf; then
-            hint=" On Fedora, package names differ: wl-clipboard (not wl-copy), hyprland (not hyprctl); the rest match (grim slurp ydotool uv)."
+    elif need apt-get; then
+        log "Installing via apt"
+        pkgs=()
+        hypr_missing=false
+        for m in "${missing[@]}"; do
+            case "$m" in
+                uv) pkgs+=("uv") ;;
+                wl-copy) pkgs+=("wl-clipboard") ;;
+                hyprctl) hypr_missing=true ;;
+                *) pkgs+=("$m") ;;
+            esac
+        done
+        if [ "${#pkgs[@]}" -gt 0 ]; then
+            sudo apt-get update || die "apt-get update failed"
+            sudo apt-get install -y "${pkgs[@]}" \
+                || die "apt install failed; install manually: ${pkgs[*]} (uv may need https://astral.sh/uv/install.sh on older Debian/Ubuntu releases that don't package it yet)."
         fi
-        die "Install these manually, then re-run: ${missing[*]} (this script only auto-installs on Arch/pacman).${hint}"
+        if $hypr_missing; then
+            die "hyprctl not found, meaning Hyprland itself isn't installed -- Debian/Ubuntu don't reliably package it, so install it yourself (https://wiki.hyprland.org/Getting-Started/Installation/) and re-run this script."
+        fi
+    elif need dnf; then
+        log "Installing via dnf"
+        pkgs=()
+        hypr_missing=false
+        for m in "${missing[@]}"; do
+            case "$m" in
+                uv) pkgs+=("uv") ;;
+                wl-copy) pkgs+=("wl-clipboard") ;;
+                hyprctl) hypr_missing=true ;;
+                *) pkgs+=("$m") ;;
+            esac
+        done
+        if [ "${#pkgs[@]}" -gt 0 ]; then
+            sudo dnf install -y "${pkgs[@]}" \
+                || die "dnf install failed; install manually: ${pkgs[*]} (uv may need https://astral.sh/uv/install.sh on older Fedora releases that don't package it yet)."
+        fi
+        if $hypr_missing; then
+            die "hyprctl not found, meaning Hyprland itself isn't installed -- install it yourself (https://wiki.hyprland.org/Getting-Started/Installation/ or 'sudo dnf install hyprland' on recent Fedora) and re-run this script."
+        fi
+    else
+        die "Install these manually, then re-run: ${missing[*]} (this script auto-installs on Arch/pacman, Debian/Ubuntu/apt, and Fedora/dnf; your package manager wasn't detected)."
     fi
 else
     log "All required tools already present."

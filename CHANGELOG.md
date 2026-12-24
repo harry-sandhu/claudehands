@@ -5,11 +5,25 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `install.ps1`: a one-shot installer for Windows, mirroring `install.sh`.
+  Installs `uv` if missing (via the official `astral.sh/uv` installer),
+  clones/updates the repo, runs `uv sync`, self-tests, and registers the
+  MCP server with Claude Code. No sudo/admin step or relogin needed, since
+  `pyautogui`/`pywin32` don't need the special permissions `ydotoold` does
+  on Linux. Like the rest of the Windows backend, written against
+  documented PowerShell/`uv` behavior but not yet run on a real Windows
+  machine. A new `powershell-syntax` CI job parses it on `windows-latest`
+  to catch at least outright syntax errors.
+- `install.sh`: real auto-install support for Debian/Ubuntu (`apt-get`)
+  and Fedora (`dnf`), not just a printed hint. Hyprland itself is still
+  left for the user to install by hand on those distros, since they don't
+  reliably package it; everything else (`grim slurp ydotool wl-clipboard
+  uv`) is installed automatically.
 - `STATUS.md`: a plain, single-page breakdown of what's actually been
   verified against a real desktop vs. written-but-unproven (the Windows
   backend, other compositors) vs. not built at all (Windows
-  accessibility, a Windows installer) -- linked from the top of the
-  README. Also set the GitHub repo description and topics (`mcp`,
+  accessibility) -- linked from the top of the README. Also set the
+  GitHub repo description and topics (`mcp`,
   `model-context-protocol`, `claude`, `claude-code`,
   `desktop-automation`, `automation`, `wayland`, `hyprland`, `linux`,
   `windows`, `accessibility`, `screenshot`) for discoverability.

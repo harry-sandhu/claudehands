@@ -4,10 +4,12 @@ on:
   push:
     paths:
       - "install.sh"
+      - "install.ps1"
       - ".github/workflows/lint.yml"
   pull_request:
     paths:
       - "install.sh"
+      - "install.ps1"
       - ".github/workflows/lint.yml"
 
 jobs:
@@ -20,3 +22,20 @@ jobs:
         with:
           scandir: "."
           ignore_paths: ".venv"
+
+  powershell-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse install.ps1
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path "install.ps1"), [ref]$null, [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Host "::error::$_" }
+              exit 1
+          }
+          Write-Host "install.ps1 parses cleanly."
