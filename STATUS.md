@@ -63,6 +63,33 @@ implementing session's testing on one machine -- verified-but-young for
 native Wayland, confirmed-unworkable (by design, routed around) for
 XWayland.
 
+## Root is no longer always required
+
+Until `v0.2.0`, every mouse/keyboard action went through `ydotool`,
+which needs root once (to set up `/dev/uinput` access) regardless of
+what you were actually doing. That's no longer true:
+
+- **Mouse** (move, click, drag, scroll): root-free unconditionally, via
+  `_wayland_input.py`. `ydotool` is only used as a fallback if a
+  compositor doesn't support the Wayland protocol this needs.
+- **Keyboard against a native Wayland window**: root-free, via
+  `_wayland_keyboard.py`.
+- **Keyboard against an XWayland window**: still needs `ydotool` (so
+  still needs root once), because XWayland doesn't pick up a keymap
+  uploaded via the root-free protocol -- confirmed live, not assumed;
+  see the note above this section.
+
+So: on a desktop that's gone fully native-Wayland (increasingly the
+default), nothing claudehands does needs root at all anymore. The
+remaining root requirement is specifically "I need to type into an
+XWayland app," not a blanket requirement for all input. Whether
+competitors like hypruse/hyprcu actually handle XWayland keyboard input
+correctly, or share this same limitation, hasn't been checked -- their
+own technique (a per-call generated keymap over the same protocol) is
+the one tried here, and it didn't avoid the problem on this machine, so
+it's not safe to assume they've solved it either without testing their
+actual code against XWayland directly.
+
 ## Written, not yet verified
 
 - **The entire Windows backend** (`pyautogui` + `pywin32` + `uiautomation`
@@ -82,7 +109,7 @@ XWayland.
 - **Scroll unit scaling** without `wlrctl` installed, and Windows
   multi-monitor DPI coordinate handling. Both best-effort, not
   independently confirmed.
-- **The udev uaccess rule** `install.sh` now installs to try to skip the
+- **The udev uaccess rule** `install.sh` installs to try to skip the
   `ydotoold` relogin step. The logic that detects which case you're in
   (grant worked vs. still needs a relogin) has been exercised on a
   machine where `/dev/uinput` was already accessible from prior setup,
@@ -91,6 +118,10 @@ XWayland.
   `uaccess` tag) is a documented, real pattern (used by `xremap`,
   `BRLTTY`), not invented here, but this project's own install script
   applying it hasn't been confirmed end-to-end on a clean system yet.
+  Matters less than it did when written, though: see "Root is no longer
+  always required" above -- `ydotoold`/`/dev/uinput` access is now only
+  needed for typing into XWayland apps, not for mouse or native-Wayland
+  keyboard input.
 
 ## Published
 

@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Root is no longer always required for input.** Before this, every
+  mouse/keyboard action went through `ydotool`, which needs root once
+  (for `/dev/uinput` access) regardless of what you were doing. Now:
+  mouse is root-free unconditionally, and keyboard is root-free against
+  native Wayland windows. The only case still needing `ydotool`/root is
+  typing into an XWayland window specifically -- see the two entries
+  below for the implementation and live-testing behind each half, and
+  `STATUS.md`'s "Root is no longer always required" section for the
+  full breakdown of what's covered and what isn't.
 - Root-free keyboard input for native Wayland windows, via a new
   `_wayland_keyboard.py`: a direct `zwp_virtual_keyboard_v1` client
   (stdlib `socket`/`struct` only, reusing `_wayland_input.py`'s
