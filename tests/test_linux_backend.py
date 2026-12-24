@@ -431,10 +431,63 @@ def test_move_mouse_falls_back_on_timeout_too(monkeypatch):
 # -- click / drag --------------------------------------------------------------
 
 
-def test_click_sends_n_click_commands(monkeypatch):
+class _FakeVirtualPointer:
+    """Records button()/axis() calls instead of touching a real Wayland
+    socket -- the virtual-pointer-side equivalent of _recording_run()."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def button(self, name, pressed):
+        self.calls.append(("button", name, pressed))
+
+    def axis(self, vertical=0, horizontal=0):
+        self.calls.append(("axis", vertical, horizontal))
+
+
+def _force_virtual_pointer_unavailable(monkeypatch):
+    """Simulate a compositor that doesn't advertise
+    zwlr_virtual_pointer_manager_v1, so click/drag/scroll fall back to
+    ydotool -- every test below that asserts on the ydotool fallback path
+    uses this, so the assertion holds regardless of what real compositor
+    (if any) happens to be running wherever the test suite executes."""
+
+    def raise_unavailable():
+        raise linux._wayland_input.ProtocolUnavailable("no compositor support (test)")
+
+    monkeypatch.setattr(linux._wayland_input, "get_virtual_pointer", raise_unavailable)
+
+
+def _use_fake_virtual_pointer(monkeypatch):
+    fake = _FakeVirtualPointer()
+    monkeypatch.setattr(linux._wayland_input, "get_virtual_pointer", lambda: fake)
+    return fake
+
+
+def test_click_uses_virtual_pointer_when_available(monkeypatch):
+    fake = _use_fake_virtual_pointer(monkeypatch)
+    calls = _recording_run(monkeypatch)
+    linux.click("left", clicks=2)
+    assert calls == []  # never fell back to ydotool
+    assert fake.calls == [
+        ("button", "left", True),
+        ("button", "left", False),
+        ("button", "left", True),
+        ("button", "left", False),
+    ]
+
+
+def test_click_falls_back_to_ydotool_when_virtual_pointer_unavailable(monkeypatch):
+    # Falls back to the same press/release pair drag() uses (_CLICK_DOWN_CODES
+    # / _CLICK_UP_CODES), not the old single combined-code call -- click()
+    # and drag() now share _press_button()/_release_button().
+    _force_virtual_pointer_unavailable(monkeypatch)
     calls = _recording_run(monkeypatch)
     linux.click("left", clicks=3)
-    assert calls == [["ydotool", "click", linux._CLICK_CODES["left"]]] * 3
+    assert calls == [
+        ["ydotool", "click", linux._CLICK_DOWN_CODES["left"]],
+        ["ydotool", "click", linux._CLICK_UP_CODES["left"]],
+    ] * 3
 
 
 def test_click_rejects_bad_button():
@@ -447,7 +500,29 @@ def test_click_rejects_nonpositive_clicks():
         linux.click("left", clicks=0)
 
 
+def test_drag_uses_virtual_pointer_for_button_press_and_release(monkeypatch):
+    fake = _use_fake_virtual_pointer(monkeypatch)
+    _recording_run(monkeypatch)
+    monkeypatch.setattr(linux.time, "sleep", lambda s: None)
+    linux.drag(0, 0, 100, 100, steps=3)
+    assert fake.calls[0] == ("button", "left", True)
+    assert fake.calls[-1] == ("button", "left", False)
+
+
+def test_drag_falls_back_to_ydotool_when_virtual_pointer_unavailable(monkeypatch):
+    _force_virtual_pointer_unavailable(monkeypatch)
+    calls = _recording_run(monkeypatch)
+    monkeypatch.setattr(linux.time, "sleep", lambda s: None)
+    linux.drag(0, 0, 100, 100, steps=3)
+    # calls[0] is the initial move_mouse(x1, y1) (hyprctl movecursor), not
+    # the button press -- drag() moves there before pressing down.
+    ydotool_click_calls = [c for c in calls if c[0] == "ydotool"]
+    assert ydotool_click_calls[0] == ["ydotool", "click", linux._CLICK_DOWN_CODES["left"]]
+    assert ydotool_click_calls[-1] == ["ydotool", "click", linux._CLICK_UP_CODES["left"]]
+
+
 def test_drag_releases_button_even_if_an_intermediate_move_raises(monkeypatch):
+    _force_virtual_pointer_unavailable(monkeypatch)
     calls = _recording_run(monkeypatch)
     monkeypatch.setattr(linux.time, "sleep", lambda s: None)
 
@@ -492,8 +567,27 @@ def test_scroll_horizontal_uses_wlrctl_when_available(monkeypatch):
     assert calls == [["wlrctl", "pointer", "scroll", "0", "30"]]
 
 
+def test_scroll_vertical_uses_virtual_pointer_when_wlrctl_unavailable(monkeypatch):
+    monkeypatch.setattr(linux, "_HAS_WLRCTL", False)
+    fake = _use_fake_virtual_pointer(monkeypatch)
+    calls = _recording_run(monkeypatch)
+    linux.scroll(2)
+    assert calls == []
+    assert fake.calls == [("axis", -30, 0)]
+
+
+def test_scroll_horizontal_uses_virtual_pointer_when_wlrctl_unavailable(monkeypatch):
+    monkeypatch.setattr(linux, "_HAS_WLRCTL", False)
+    fake = _use_fake_virtual_pointer(monkeypatch)
+    calls = _recording_run(monkeypatch)
+    linux.scroll(2, horizontal=True)
+    assert calls == []
+    assert fake.calls == [("axis", 0, 30)]
+
+
 def test_scroll_vertical_fallback_uses_pageupdown_keys(monkeypatch):
     monkeypatch.setattr(linux, "_HAS_WLRCTL", False)
+    _force_virtual_pointer_unavailable(monkeypatch)
     calls = _recording_run(monkeypatch)
     linux.scroll(-2)
     key_code = linux._keycode("next")
@@ -502,6 +596,7 @@ def test_scroll_vertical_fallback_uses_pageupdown_keys(monkeypatch):
 
 def test_scroll_horizontal_fallback_uses_arrow_keys(monkeypatch):
     monkeypatch.setattr(linux, "_HAS_WLRCTL", False)
+    _force_virtual_pointer_unavailable(monkeypatch)
     calls = _recording_run(monkeypatch)
     linux.scroll(-2, horizontal=True)
     key_code = linux._keycode("left")

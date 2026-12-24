@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- Root-free mouse buttons and scroll, via a new `_wayland_input.py`: a
+  direct `zwlr_virtual_pointer_v1` client (stdlib `socket`/`struct` only,
+  no third-party dependency) that `click()`/`drag()` now prefer over
+  ydotool for button press/release, and `scroll()` prefers as a second
+  option when `wlrctl` isn't installed. No root, no `/dev/uinput`, no
+  daemon -- an ordinary unprivileged Wayland client, the same approach the
+  competing project "hypruse" uses for its own input (confirmed by
+  reading its source, not just its README). Falls back to ydotool
+  automatically if the compositor doesn't advertise the protocol, or if
+  an established connection breaks mid-session. Absolute cursor
+  positioning (`move_mouse()`) is untouched -- it already went through
+  Hyprland's own root-free `movecursor` dispatch. Keyboard input stays on
+  ydotool entirely; this project already found the sibling
+  virtual-keyboard protocol unreliable against XWayland apps (see
+  linux.py's module docstring), so replacing it would need its own
+  independent live-testing effort, not a copy of this change. Live-tested
+  end-to-end against real apps: a real `zenity` dialog's button closed it
+  when clicked through the new path; dragging across a real text field's
+  contents and reading the clipboard back confirmed the expected text was
+  actually selected; scrolling a real multi-line text view changed what
+  was visibly on screen (`wlrctl` isn't installed on the dev machine, so
+  this genuinely exercised the new path, not the `wlrctl` branch). See
+  `STATUS.md` for how this is scoped there.
 - Confirmed `v0.2.0`'s PyPI publish actually went live (trusted
   publishing fired for the first time on tagging it): `pip install
   claudehands` / `uvx claudehands` work for real now, verified with a

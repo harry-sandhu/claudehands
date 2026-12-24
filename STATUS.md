@@ -12,7 +12,11 @@ windows, not just written to spec:
 
 - Screenshots (full screen, one window, interactive region select)
 - Mouse: move, click (single/double/triple), drag, scroll (vertical +
-  horizontal)
+  horizontal). Click/drag/scroll now prefer a root-free path
+  (`_wayland_input.py`, a direct `zwlr_virtual_pointer_v1` client) over
+  ydotool, with an automatic ydotool fallback if a compositor doesn't
+  support it -- see the note below this list; this specific path is new
+  and has less real-world mileage than the rest of this section.
 - Keyboard: type text, key combos, hold/release (`key_down`/`key_up`),
   paste via clipboard
 - Window management: list, focus, close, move, resize, minimize,
@@ -26,6 +30,18 @@ Verification means launching a real app, calling the tool, and
 checking the actual on-screen result (a screenshot, a window's real
 state via `hyprctl`, a dialog actually closing when its button is
 clicked), not just "the function returned without raising."
+
+The root-free virtual-pointer path above (`_wayland_input.py`) was
+verified the same way, in the same session it was written: a real
+`zenity` dialog's button closed when clicked through it, dragging
+across a real text field and reading the clipboard back confirmed the
+expected text was actually selected, and scrolling a real multi-line
+text view changed what was on screen. That's real verification, not a
+guess -- but it's one implementing session's testing against one app on
+one machine, not the years of incidental real-world use the ydotool
+path above has had. Treat it as verified-but-young, not
+equally-battle-tested, until it's been exercised across more apps and
+compositor versions.
 
 ## Written, not yet verified
 

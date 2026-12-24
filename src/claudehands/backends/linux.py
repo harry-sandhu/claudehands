@@ -14,11 +14,16 @@ against both confirmed correct delivery. wtype's approach (a transient
 xkb keymap uploaded per call via the virtual-keyboard Wayland protocol)
 is the likely cause: XWayland appears not to always pick up each
 transient keymap swap, so it decodes key events against a stale mapping.
-mouse input (move_mouse/click) was already ydotool-based and unaffected.
-
-Scroll prefers wlrctl (real wlr-virtual-pointer axis events) when it's
-installed, and falls back to ydotool Page-Up/Page-Down keypresses when
-it isn't -- see scroll() below.
+Mouse buttons (click/drag) and scroll prefer a root-free path instead:
+`click()`/`drag()` go through _wayland_input.py's direct
+zwlr_virtual_pointer_v1 client (no uinput, no daemon, no root -- an
+ordinary unprivileged Wayland client), falling back to ydotool only if
+the compositor doesn't advertise that protocol. `scroll()` prefers wlrctl
+(same protocol, via that external binary) when installed, then the same
+_wayland_input.py client, then ydotool Page-Up/Page-Down keypresses as
+the last resort -- see scroll() below. move_mouse() itself goes through
+Hyprland's own `movecursor` dispatch (already root-free), not
+_wayland_input.py -- see the comment above move_mouse() for why.
 
 Window-management dispatches (focus, workspace switching, move/resize,
 close) try mainline Hyprland's plain-string `hyprctl dispatch` syntax
@@ -41,6 +46,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import _wayland_input
 from ._common import waypoints
 
 SUPPORTS_SCROLL = True
@@ -473,13 +479,39 @@ def move_mouse(x: int, y: int) -> None:
         )
 
 
+def _press_button(button: str) -> bool:
+    """Press `button` down, preferring the root-free Wayland virtual-pointer
+    protocol (see _wayland_input.py) over ydotool. Returns True if the
+    virtual-pointer path was used, so the matching release call knows
+    which mechanism has to finish the press -- a plain click always
+    presses and releases through the same path; mixing them for one button
+    press would risk a stuck virtual button."""
+    try:
+        _wayland_input.get_virtual_pointer().button(button, True)
+        return True
+    except _wayland_input.ProtocolUnavailable:
+        pass
+    except OSError:
+        _wayland_input.reset()
+    _require_ok(_run(["ydotool", "click", _CLICK_DOWN_CODES[button]]), "ydotool mousedown")
+    return False
+
+
+def _release_button(button: str, via_virtual_pointer: bool) -> None:
+    if via_virtual_pointer:
+        _wayland_input.get_virtual_pointer().button(button, False)
+        return
+    _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
+
+
 def click(button: str = "left", clicks: int = 1) -> None:
     if button not in _CLICK_CODES:
         raise ValueError(f"button must be one of {list(_CLICK_CODES)}")
     if clicks < 1:
         raise ValueError("clicks must be >= 1")
     for _ in range(clicks):
-        _require_ok(_run(["ydotool", "click", _CLICK_CODES[button]]), "ydotool click")
+        via_virtual_pointer = _press_button(button)
+        _release_button(button, via_virtual_pointer)
 
 
 def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 10) -> None:
@@ -490,7 +522,7 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
     if button not in _CLICK_DOWN_CODES:
         raise ValueError(f"button must be one of {list(_CLICK_DOWN_CODES)}")
     move_mouse(x1, y1)
-    _require_ok(_run(["ydotool", "click", _CLICK_DOWN_CODES[button]]), "ydotool mousedown")
+    via_virtual_pointer = _press_button(button)
     try:
         for x, y in waypoints(x1, y1, x2, y2, steps):
             move_mouse(x, y)
@@ -499,7 +531,7 @@ def drag(x1: int, y1: int, x2: int, y2: int, button: str = "left", steps: int = 
         # Always release, even if an intermediate move_mouse() raises --
         # otherwise the virtual button stays held down for the rest of the
         # process, breaking every click after this one.
-        _require_ok(_run(["ydotool", "click", _CLICK_UP_CODES[button]]), "ydotool mouseup")
+        _release_button(button, via_virtual_pointer)
 
 
 def type_text(text: str) -> None:
@@ -588,16 +620,21 @@ def scroll(amount: int, horizontal: bool = False) -> None:
     first to target a specific scrollable area.
 
     Prefers wlrctl (sends a real axis event over wlr-virtual-pointer; not in
-    official Arch repos, but on the AUR: `yay -S wlrctl`). The scroll-unit-
-    to-"one wheel notch" scaling below (15 units/step) and the up/down sign
-    convention are both best-effort and not independently verified against a
-    real app -- if it scrolls the wrong way or too far/little, adjust here.
+    official Arch repos, but on the AUR: `yay -S wlrctl`), then this
+    project's own root-free virtual-pointer client (_wayland_input.py,
+    same protocol, no wlrctl binary needed) if wlrctl isn't installed. The
+    scroll-unit-to-"one wheel notch" scaling below (15 units/step) and the
+    up/down sign convention are both best-effort and not independently
+    verified against a real app -- if it scrolls the wrong way or too
+    far/little, adjust here. Both paths use the same scaling/sign, so a
+    fix needs to move to both calls below if `_HAS_WLRCTL` differs between
+    machines.
 
-    Without wlrctl, vertical falls back to Page-Up/Page-Down keypresses,
-    and horizontal falls back to Left/Right arrow keypresses -- neither is
-    a real wheel event, so this won't do anything in an app that only
-    reacts to actual scroll input (e.g. some canvases), and it moves a
-    full page/character per unit of `amount`, not a wheel notch.
+    Only without either falls back to Page-Up/Page-Down keypresses
+    (vertical) or Left/Right arrow keypresses (horizontal) -- neither is a
+    real wheel event, so this won't do anything in an app that only reacts
+    to actual scroll input (e.g. some canvases), and it moves a full
+    page/character per unit of `amount`, not a wheel notch.
     """
     if amount == 0:
         return
@@ -608,6 +645,8 @@ def scroll(amount: int, horizontal: bool = False) -> None:
                 _run(["wlrctl", "pointer", "scroll", "0", str(dx)]),
                 "wlrctl pointer scroll (horizontal)",
             )
+            return
+        if _virtual_pointer_axis(horizontal=amount * 15):
             return
         key_code = _keycode("right") if amount > 0 else _keycode("left")
         for _ in range(abs(amount)):
@@ -620,12 +659,28 @@ def scroll(amount: int, horizontal: bool = False) -> None:
         dy = -amount * 15
         _require_ok(_run(["wlrctl", "pointer", "scroll", str(dy), "0"]), "wlrctl pointer scroll")
         return
+    if _virtual_pointer_axis(vertical=-amount * 15):
+        return
     key_code = _keycode("prior") if amount > 0 else _keycode("next")
     for _ in range(abs(amount)):
         _require_ok(
             _run(["ydotool", "key", f"{key_code}:1", f"{key_code}:0"]),
             "ydotool page-scroll fallback",
         )
+
+
+def _virtual_pointer_axis(vertical: float = 0, horizontal: float = 0) -> bool:
+    """Send a scroll-axis event over the root-free virtual-pointer
+    protocol. Returns False (caller falls back to ydotool keypresses) if
+    the compositor doesn't support the protocol, or the connection broke."""
+    try:
+        _wayland_input.get_virtual_pointer().axis(vertical, horizontal)
+        return True
+    except _wayland_input.ProtocolUnavailable:
+        return False
+    except OSError:
+        _wayland_input.reset()
+        return False
 
 
 # find_elements() shells out to the *system* python3 (not claudehands's own
