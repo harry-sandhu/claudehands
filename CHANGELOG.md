@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Added
 - **Root is no longer always required for input.** Before this, every
   mouse/keyboard action went through `ydotool`, which needs root once
@@ -79,6 +81,14 @@ All notable changes to this project are documented in this file.
   clean-venv install straight from PyPI. Documented `uvx`-based MCP
   registration as an alternative to cloning in both the Linux and
   Windows manual-install sections, and updated `STATUS.md` accordingly.
+
+### Fixed
+- `pytest-windows` CI: four `_wayland_keyboard.py` tests exercised
+  `set_keymap()`'s real unlink-while-open temp file idiom (the standard
+  POSIX pattern for anonymous-ish memory backing), which Windows refuses
+  to do -- you can't unlink a file another handle still has open there.
+  Skipped those four on that runner rather than reworking a Unix idiom
+  for a platform this module never actually runs on.
 
 ## [0.2.0] - 2026-12-24
 

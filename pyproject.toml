@@ -1,6 +1,6 @@
 [project]
 name = "claudehands"
-version = "0.2.0"
+version = "0.3.0"
 description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl; Windows via pyautogui/pywin32)"
 readme = "README.md"
 authors = [
