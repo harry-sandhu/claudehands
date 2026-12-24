@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 ### Added
 - `install.sh`: a udev rule (`TAG+="uaccess"`) for `/dev/uinput`, so
   `ydotoold` usually gets access in the *current* session immediately via
