@@ -132,23 +132,28 @@ Fedora: Hyprland itself. Those distros don't reliably package it, so if
 [Hyprland's own install docs](https://wiki.hyprland.org/Getting-Started/Installation/)
 rather than guessing a package name that might not exist on your release.
 
-Two things it genuinely cannot do for you, because Linux doesn't allow it:
+One thing it genuinely cannot always do for you, because it depends on
+your system, not this script's choice: it may ask for your **sudo
+password**, at most once in practice (the script asks upfront if anything
+below needs it, and sudo caches that for the rest of the run), to install
+missing packages, install a udev rule, and/or add you to the `input`
+group (needed so `ydotoold` can use `/dev/uinput`).
 
-1. It may ask for your **sudo password**, at most once in practice (the
-   script asks upfront if anything below needs it, and sudo caches that
-   for the rest of the run), to install missing packages and/or add you
-   to the `input` group (needed so `ydotoold` can use `/dev/uinput`).
-2. If your account wasn't already in that group, you must **log out and
-   back in** afterward: group membership only applies to new login
-   sessions, not the one that just ran the script.
+That udev rule (`TAG+="uaccess"`) is there specifically to avoid the
+traditional next step: logging out and back in before group membership
+takes effect. It usually grants the current session `/dev/uinput` access
+immediately instead, via `systemd-logind` -- but that depends on your
+systemd version and whether the `uinput` kernel module was already
+loaded, so it isn't guaranteed. The script checks for real which case
+you're in and tells you at the end:
 
-After relogging in (if it was needed), verify mouse/keyboard input works.
-The self-test above already confirmed screenshot/window-listing, but it
-runs before the relogin, so it can't touch `ydotool`:
-
-```bash
-ydotool mousemove -a 100 100   # cursor should jump; no error printed
-```
+- If it says no relogin is needed, mouse/keyboard input should already
+  work. Verify it:
+  ```bash
+  ydotool mousemove -a 100 100   # cursor should jump; no error printed
+  ```
+- If it says to log out and back in, do that first, then run the same
+  command above afterward.
 
 Then open `/mcp` in Claude Code and confirm `claudehands` shows Connected.
 
@@ -162,7 +167,10 @@ own virtualenv (see the comment above `find_elements()` in
 
 #### Manual install (Linux)
 
-If you'd rather see every step (or aren't on Arch), do it by hand:
+If you'd rather see every step (or aren't on Arch), do it by hand. This
+simpler version always needs the relogin; the one-command installer
+above additionally tries a udev rule to skip it, but that's an
+optimization, not a requirement:
 
 ```bash
 git clone https://github.com/harry-sandhu/claudehands.git

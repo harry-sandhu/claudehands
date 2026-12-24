@@ -7,14 +7,20 @@
 #
 #   ./install.sh
 #
-# What it can't automate (Linux's own rules, not this script's choice):
-#   - sudo may prompt for your password, to install missing packages
-#     and/or add you to the `input` group -- at most once in practice,
-#     since this script asks upfront and sudo caches that for the rest
-#     of the run, but it depends on your system's sudo timeout.
-#   - after the `input` group change, you must log out and back in before
-#     ydotool actually works (group membership only takes effect for new
-#     login sessions).
+# What it can't always automate (Linux's own rules, not this script's choice):
+#   - sudo may prompt for your password, to install missing packages,
+#     add you to the `input` group, and/or install a udev rule -- at most
+#     once in practice, since this script asks upfront and sudo caches
+#     that for the rest of the run, but it depends on your system's sudo
+#     timeout.
+#   - ydotool needs /dev/uinput access. This script installs a udev rule
+#     (TAG+="uaccess") that usually grants the current session access
+#     immediately, without logging out -- but that depends on your
+#     systemd version and whether the uinput kernel module was already
+#     loaded, so it isn't guaranteed. If it doesn't take, this script
+#     tells you so at the end, and a relogin (which always works, since
+#     group membership applies to new login sessions unconditionally)
+#     is the fallback.
 set -euo pipefail
 
 REPO_URL="https://github.com/harry-sandhu/claudehands.git"
@@ -26,6 +32,10 @@ die() { printf '\033[1;31merror:\033[0m %s\n' "$1" >&2; exit 1; }
 
 need() {
     command -v "$1" >/dev/null 2>&1
+}
+
+uinput_accessible() {
+    [ -e /dev/uinput ] && [ -r /dev/uinput ] && [ -w /dev/uinput ]
 }
 
 # --- 0. Prerequisites this script cannot install for you -------------------
@@ -42,12 +52,17 @@ if [[ " $(id -nG "$USER") " != *" input "* ]]; then
     needs_group_change=true
 fi
 
+needs_udev_fix=false
+if ! uinput_accessible; then
+    needs_udev_fix=true
+fi
+
 # Ask for sudo once, upfront, if anything below will need it -- sudo caches
 # the credential for the rest of this run (subject to your system's sudo
 # timeout, typically several minutes), so in practice this means one
-# password prompt even though two separate steps may use sudo.
-if { [ "${#missing[@]}" -gt 0 ] && { need pacman || need apt-get || need dnf; }; } || $needs_group_change; then
-    log "sudo password needed below (package install and/or group membership)"
+# password prompt even though several separate steps may use sudo.
+if { [ "${#missing[@]}" -gt 0 ] && { need pacman || need apt-get || need dnf; }; } || $needs_group_change || $needs_udev_fix; then
+    log "sudo password needed below (package install, uinput access, and/or group membership)"
     sudo -v || die "sudo authentication failed"
 fi
 
@@ -111,7 +126,31 @@ else
     log "All required tools already present."
 fi
 
-# --- 2. Clone or update the repo ---------------------------------------
+# --- 2. /dev/uinput access, without necessarily requiring a relogin --------
+# The traditional fix for ydotool needing /dev/uinput (add the user to the
+# `input` group, then log out and back in) always works but is needless
+# friction in the common case: systemd-logind can grant the *active*
+# session an ACL on a device immediately via udev's "uaccess" tag, without
+# waiting for a fresh login. This installs that rule in addition to (not
+# instead of) the input-group membership below -- uaccess is tied to the
+# logind session, while group membership is the durable fallback that also
+# covers non-interactive cases (a system service, an SSH-launched process)
+# that uaccess doesn't reach. Not guaranteed on every systemd version/
+# timing (the uinput kernel module can load lazily, racing the rule), so
+# this is checked for real afterward rather than assumed to have worked.
+if $needs_udev_fix; then
+    udev_rule_file="/etc/udev/rules.d/99-claudehands-uinput.rules"
+    udev_rule_content='KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess"'
+    if [ "$(sudo cat "$udev_rule_file" 2>/dev/null || true)" != "$udev_rule_content" ]; then
+        log "Installing a udev rule for /dev/uinput access"
+        echo "$udev_rule_content" | sudo tee "$udev_rule_file" >/dev/null
+        sudo udevadm control --reload-rules
+    fi
+    sudo modprobe uinput 2>/dev/null || true
+    sudo udevadm trigger --name-match=uinput 2>/dev/null || true
+fi
+
+# --- 3. Clone or update the repo ---------------------------------------
 if [ -d "$INSTALL_DIR/.git" ]; then
     log "Updating existing checkout at $INSTALL_DIR"
     git -C "$INSTALL_DIR" pull --ff-only
@@ -122,19 +161,26 @@ else
     git clone "$REPO_URL" "$INSTALL_DIR"
 fi
 
-# --- 3. Python deps ------------------------------------------------------
+# --- 4. Python deps ------------------------------------------------------
 log "Installing Python dependencies (uv sync)"
 (cd "$INSTALL_DIR" && uv sync)
 
-# --- 4. ydotoold permissions and service ---------------------------------
-relogin_needed=false
-
+# --- 5. ydotoold permissions and service ---------------------------------
 if $needs_group_change; then
     log "Adding $USER to the 'input' group"
     sudo usermod -aG input "$USER"
-    relogin_needed=true
 else
     log "$USER already in 'input' group."
+fi
+
+# The udev uaccess rule from step 2 may have already made /dev/uinput
+# usable in this very session -- check for real instead of assuming a
+# relogin is needed just because the group changed.
+if uinput_accessible; then
+    relogin_needed=false
+    log "/dev/uinput is accessible in this session -- no relogin needed."
+else
+    relogin_needed=true
 fi
 
 if [ "$(systemctl --user is-enabled ydotool.service 2>/dev/null || true)" != "enabled" ]; then
@@ -145,14 +191,13 @@ else
     log "ydotool.service already enabled."
 fi
 
-# --- 5. Self-test ---------------------------------------------------------
-# Exercises the parts that work *before* the relogin below (screenshot via
-# grim, window listing via hyprctl, and that the Python package itself
-# imports and runs) -- this is a real, if partial, end-to-end check, unlike
-# a bare `ydotool mousemove` which only proves /dev/uinput access and says
-# nothing about grim/hyprctl/the Python package. Mouse/keyboard input isn't
-# tested here since that needs the input-group relogin first.
-log "Running a self-test (screenshot + window list -- no input/ydotool yet, that needs the relogin below)"
+# --- 6. Self-test ---------------------------------------------------------
+# Exercises grim/hyprctl and that the Python package itself imports and
+# runs -- this is a real, if partial, end-to-end check, unlike a bare
+# `ydotool mousemove` which only proves /dev/uinput access and says nothing
+# about grim/hyprctl/the Python package. Mouse/keyboard input isn't tested
+# here, since whether it works yet depends on the relogin check below.
+log "Running a self-test (screenshot + window list; mouse/keyboard input isn't covered here)"
 if (cd "$INSTALL_DIR" && uv run python3 -c "
 from claudehands.backends import linux
 import json
@@ -171,7 +216,7 @@ else
     warn "Check that you're running this inside a Hyprland session, and that grim/hyprctl are actually on PATH."
 fi
 
-# --- 6. Register with Claude Code ----------------------------------------
+# --- 7. Register with Claude Code ----------------------------------------
 if need claude; then
     log "Registering claudehands with Claude Code (user scope)"
     claude mcp remove claudehands --scope user >/dev/null 2>&1 || true

@@ -46,6 +46,15 @@ clicked), not just "the function returned without raising."
 - **Scroll unit scaling** without `wlrctl` installed, and Windows
   multi-monitor DPI coordinate handling. Both best-effort, not
   independently confirmed.
+- **The udev uaccess rule** `install.sh` now installs to try to skip the
+  `ydotoold` relogin step. The logic that detects which case you're in
+  (grant worked vs. still needs a relogin) has been exercised on a
+  machine where `/dev/uinput` was already accessible from prior setup,
+  not on a genuinely fresh machine where the rule has to grant access for
+  the first time. The underlying mechanism (`systemd-logind` + udev's
+  `uaccess` tag) is a documented, real pattern (used by `xremap`,
+  `BRLTTY`), not invented here, but this project's own install script
+  applying it hasn't been confirmed end-to-end on a clean system yet.
 
 ## Packaged, not yet published
 

@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+- `install.sh`: a udev rule (`TAG+="uaccess"`) for `/dev/uinput`, so
+  `ydotoold` usually gets access in the *current* session immediately via
+  `systemd-logind`, instead of always requiring a logout/login. Not
+  guaranteed on every systemd version/timing (the `uinput` kernel module
+  can load lazily, racing the rule), so the script checks for real
+  afterward and only tells you to relog if the immediate grant didn't
+  take. The `input`-group membership stays as the durable fallback. No
+  competitor found in the earlier research does even this much.
 - `find_elements()` on Windows, via the `uiautomation` package (UI
   Automation's COM API). Same contract as the Linux/AT-SPI version:
   filter by role/name substring, get back absolute screen coordinates
