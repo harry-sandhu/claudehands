@@ -780,6 +780,22 @@ def test_screenshot_is_taken_in_logical_coordinates(monkeypatch):
     assert calls[0][:-1] == ["grim", "-s", "1"]
 
 
+def test_missing_hyprctl_says_which_desktops_work(monkeypatch):
+    def missing(*args, **kwargs):
+        raise FileNotFoundError(2, "No such file or directory", "hyprctl")
+
+    monkeypatch.setattr(linux.subprocess, "run", missing)
+    with pytest.raises(FileNotFoundError, match="GNOME is not supported"):
+        linux.list_windows()
+    assert linux._focused_window_is_xwayland() is True  # typing still works through ydotool
+
+
+def test_screenshot_on_gnome_says_it_is_not_supported(monkeypatch):
+    monkeypatch.setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+    with pytest.raises(RuntimeError, match="GNOME is not supported"):
+        linux.screenshot()
+
+
 def test_screenshot_window_raises_for_unknown_address(monkeypatch):
     monkeypatch.setattr(
         linux, "_run", lambda cmd, timeout=10: _completed(cmd, stdout="[]") if cmd[:2] == ["hyprctl", "clients"] else (_ for _ in ()).throw(AssertionError(cmd))

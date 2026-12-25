@@ -185,8 +185,18 @@ def _keycode(name: str) -> int:
     return _KEYCODES[key]
 
 
+_UNSUPPORTED = "window management and screenshots work on Hyprland, Sway and KDE only; GNOME is not supported"
+
+
 def _run(cmd: list[str], timeout: int | None = 10) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        if cmd[0] != "hyprctl":
+            raise
+        # Hyprland is the fallback, so a missing hyprctl usually means some other
+        # desktop. Still a FileNotFoundError: callers treat it as "can't tell".
+        raise FileNotFoundError(f"hyprctl not found: {_UNSUPPORTED}") from None
 
 
 def _require_ok(result: subprocess.CompletedProcess, action: str) -> None:
@@ -268,6 +278,8 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
     and window geometry use. Left to itself, grim renders at the highest
     output scale, so on a scaled display a click aimed from the picture
     landed somewhere else; `-s 1` turns that off."""
+    if "gnome" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower():
+        raise RuntimeError(f"can't take a screenshot: {_UNSUPPORTED}")
     geometry = None
     if window is not None:
         match = _client_info(window)

@@ -50,6 +50,8 @@ if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
         desktop=sway
     elif [[ "${XDG_CURRENT_DESKTOP:-}" == *[Kk][Dd][Ee]* ]]; then
         desktop=kde
+    elif [[ "${XDG_CURRENT_DESKTOP:-}" == *GNOME* ]]; then
+        die "GNOME is not supported: this works on Hyprland, Sway and KDE."
     fi
 fi
 case "$desktop" in
@@ -103,7 +105,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         hypr_missing=false
         for m in "${missing[@]}"; do
             case "$m" in
-                uv) pkgs+=("uv") ;;
+                uv) ;; # installed below: many releases don't package it
                 wl-copy) pkgs+=("wl-clipboard") ;;
                 hyprctl) hypr_missing=true ;;
                 spectacle) pkgs+=("kde-spectacle") ;;
@@ -113,7 +115,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         if [ "${#pkgs[@]}" -gt 0 ]; then
             sudo apt-get update || die "apt-get update failed"
             sudo apt-get install -y "${pkgs[@]}" \
-                || die "apt install failed; install manually: ${pkgs[*]} (uv may need https://astral.sh/uv/install.sh on older Debian/Ubuntu releases that don't package it yet)."
+                || die "apt install failed; install manually: ${pkgs[*]}"
         fi
         if $hypr_missing; then
             die "hyprctl not found, meaning Hyprland itself isn't installed -- Debian/Ubuntu don't reliably package it, so install it yourself (https://wiki.hyprland.org/Getting-Started/Installation/) and re-run this script."
@@ -124,7 +126,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         hypr_missing=false
         for m in "${missing[@]}"; do
             case "$m" in
-                uv) pkgs+=("uv") ;;
+                uv) ;; # installed below: older releases don't package it
                 wl-copy) pkgs+=("wl-clipboard") ;;
                 hyprctl) hypr_missing=true ;;
                 *) pkgs+=("$m") ;;
@@ -132,7 +134,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
         done
         if [ "${#pkgs[@]}" -gt 0 ]; then
             sudo dnf install -y "${pkgs[@]}" \
-                || die "dnf install failed; install manually: ${pkgs[*]} (uv may need https://astral.sh/uv/install.sh on older Fedora releases that don't package it yet)."
+                || die "dnf install failed; install manually: ${pkgs[*]}"
         fi
         if $hypr_missing; then
             die "hyprctl not found, meaning Hyprland itself isn't installed -- install it yourself (https://wiki.hyprland.org/Getting-Started/Installation/ or 'sudo dnf install hyprland' on recent Fedora) and re-run this script."
@@ -142,6 +144,21 @@ if [ "${#missing[@]}" -gt 0 ]; then
     fi
 else
     log "All required tools already present."
+fi
+
+# apt and dnf may not have uv at all. Try the package, then uv's own installer
+# (the same one install.ps1 uses on Windows).
+if ! need uv; then
+    if need dnf; then
+        sudo dnf install -y uv || true
+    fi
+    if ! need uv; then
+        need curl || die "uv is missing and so is curl -- install uv (https://docs.astral.sh/uv/) and re-run this script."
+        log "Installing uv with its official installer"
+        curl -LsSf https://astral.sh/uv/install.sh | sh || die "installing uv failed; see https://docs.astral.sh/uv/"
+        export PATH="$HOME/.local/bin:$PATH"
+        need uv || die "uv was installed but isn't on PATH; open a new terminal and re-run this script."
+    fi
 fi
 
 # --- 2. /dev/uinput access, without necessarily requiring a relogin --------
@@ -201,6 +218,18 @@ else
     relogin_needed=true
 fi
 
+# Some distros (Fedora) ship ydotool only as a root system service. Add the
+# user service Arch ships, so the socket belongs to you.
+if ! systemctl --user cat ydotool.service >/dev/null 2>&1; then
+    ydotoold_path="$(command -v ydotoold)" || die "ydotoold not found; this ydotool package may be too old."
+    unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    log "No ydotool user service found; writing $unit_dir/ydotool.service"
+    mkdir -p "$unit_dir"
+    printf '[Unit]\nDescription=ydotoold\n\n[Service]\nExecStart=%s\nRestart=always\n\n[Install]\nWantedBy=default.target\n' \
+        "$ydotoold_path" >"$unit_dir/ydotool.service"
+    systemctl --user daemon-reload
+fi
+
 if [ "$(systemctl --user is-enabled ydotool.service 2>/dev/null || true)" != "enabled" ]; then
     log "Enabling ydotool user service"
     systemctl --user enable --now ydotool.service \
@@ -238,7 +267,7 @@ fi
 if need claude; then
     log "Registering claudehands with Claude Code (user scope)"
     claude mcp remove claudehands --scope user >/dev/null 2>&1 || true
-    claude mcp add claudehands --scope user -- uv --directory "$INSTALL_DIR" run claudehands
+    claude mcp add claudehands --scope user -- "$(command -v uv)" --directory "$INSTALL_DIR" run claudehands
 else
     warn "claude CLI not found on PATH; skipping MCP registration."
     warn "Once it's installed, run:"
