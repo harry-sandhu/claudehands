@@ -202,9 +202,14 @@ app, a real on-screen result checked, not just "no exception"):
 - `get_mouse_position()`: works on KDE. `workspace.cursorPos` is readable
   (confirmed live), unlike Sway, which has no cursor query at all.
 
-Two real gaps, found by testing, not assumed from "KWin isn't
+Three real gaps, found by testing, not assumed from "KWin isn't
 wlroots-based":
 
+- **`screenshot()` doesn't work on KDE at all.** Found after `v0.5.0`
+  shipped: `grim` 1.5.0 run against a headless KWin 6.8.4 session exits 1
+  with "compositor doesn't support the screen capture protocol", both for
+  the full screen and with `-g` (what `screenshot(window=...)` uses).
+  KDE needs a different capture mechanism, which isn't built yet.
 - **KWin does not implement `zwlr_virtual_pointer_v1` or
   `zwp_virtual_keyboard_v1` at all** -- confirmed live by running this
   project's own `_wayland_input.py`/`_wayland_keyboard.py` directly
@@ -292,7 +297,8 @@ mouse/keyboard are also checked against real windows, but cursor
 *positioning* specifically (`move_mouse()`) isn't calibrated there and
 confirmed not to land reliably, unlike on Hyprland -- see "Sway support"
 above. If you're on Linux/KDE, window management is checked against
-real windows, cursor *reading* works, but neither mouse clicking/
+real windows and cursor *reading* works, but screenshots don't work at
+all, and neither mouse clicking/
 dragging/scrolling nor keyboard typing are root-free (KWin doesn't
 implement the Wayland protocols either needs), so both always use
 `ydotool`, and cursor *positioning* specifically is unverified end-to-end

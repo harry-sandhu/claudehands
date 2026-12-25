@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `README.md`: added a platform support table covering Hyprland, Sway,
+  KDE, and Windows.
+- `README.md`/`STATUS.md`: documented that `screenshot()` doesn't work on
+  KDE. `v0.5.0` shipped without testing it; `grim` fails against KWin
+  because KWin doesn't support its screen capture protocol.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

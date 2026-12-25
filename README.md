@@ -6,10 +6,11 @@
 [![PyPI](https://img.shields.io/pypi/v/claudehands)](https://pypi.org/project/claudehands/)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
-A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland,
-Sway, or KDE/KWin): verified**, and **Windows: experimental, untested on a
-real Windows machine**. Anthropic's own "computer use" feature is
-macOS-only and closed-source; this fills the same role elsewhere. See
+A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
+or Sway): verified**, **KDE/KWin: partial, screenshots don't work yet**, and
+**Windows: experimental, untested on a real Windows machine**. Anthropic's
+own "computer use" feature is macOS-only and closed-source; this fills the
+same role elsewhere. See
 [STATUS.md](STATUS.md) for a plain breakdown of what's actually been
 verified vs. written-but-unproven vs. not built yet (Sway's and KDE's own
 caveats, like unverified cursor positioning and KDE's lack of root-free
@@ -34,6 +35,24 @@ called out throughout this README.
 > multi-monitor DPI scaling on screenshots) are expected. Please open an
 > issue with what broke, ideally the first real-world confirmation either
 > way for that platform.
+
+## Platform support
+
+| | Hyprland | Sway | KDE (KWin) | Windows (untested) |
+|---|---|---|---|---|
+| Window management | Yes | Yes | Yes | Written |
+| Workspaces | Yes | Yes | Yes (virtual desktops) | No |
+| Toggle floating | Yes | Yes | Not applicable | Not applicable |
+| Screenshots | Yes | Yes | **No** | Written, no region select |
+| Mouse buttons without root | Yes | Yes | No, uses `ydotool` | Not applicable |
+| Typing without root | Native Wayland windows | Native Wayland windows | No, uses `ydotool` | Not applicable |
+| Move cursor to a position | Yes | Unreliable | Unverified | Written |
+| Read cursor position | Yes | No | Yes | Written |
+
+"Yes" means checked against a real running session (nested, for Sway and
+KDE). "Written" means the code exists but has never been run on a real
+Windows machine. Details are in [Known limitations](#known-limitations)
+and [STATUS.md](STATUS.md).
 
 ## Tools it exposes
 
@@ -287,8 +306,8 @@ this is the one platform with no confirmed working install yet.
   but KDE has no root-free mouse/keyboard path at all (see the bullet
   below) -- see STATUS.md's "KDE support" section. Other wlroots
   compositors beyond Hyprland/Sway, and non-KWin KDE setups, haven't
-  been tried; `grim`/`slurp` should work anywhere (standard
-  `wlr-screencopy`/`wlr-layer-shell` protocols), and `ydotool` goes
+  been tried; `grim` only works where the compositor supports its screen
+  capture protocols (KWin doesn't, see below), and `ydotool` goes
   through `/dev/uinput` directly, so it's compositor- and
   X11-vs-Wayland-agnostic. An earlier version used `wtype` for keyboard
   input instead; it was replaced after live testing showed it delivers
@@ -297,6 +316,10 @@ this is the one platform with no confirmed working install yet.
   0, but the receiving app got empty/wrong bytes instead of what was
   sent) while working fine on native Wayland clients. `ydotool` was
   verified correct against both.
+- Linux: `screenshot()` doesn't work on KDE, in any mode. It relies on
+  `grim`, which fails against KWin 6.8.4 with "compositor doesn't support
+  the screen capture protocol". Window management still works there, but
+  Claude can't see the screen through this server.
 - Linux: KDE has no root-free mouse or keyboard path at all -- confirmed
   live by running this project's own `_wayland_input.py`/
   `_wayland_keyboard.py` directly against a real nested KWin session:
