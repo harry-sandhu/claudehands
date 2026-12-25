@@ -8,9 +8,9 @@
 
 A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
 or Sway): verified**, **KDE/KWin: partial**, and
-**Windows: experimental, untested on a real Windows machine**. Anthropic's
-own "computer use" feature is macOS-only and closed-source; this fills the
-same role elsewhere. See
+**Windows: experimental, untested on a real Windows machine**. **GNOME is
+not supported.** Anthropic's own "computer use" runs on macOS and Windows
+and is closed source; this is an open one that also runs on Linux. See
 [STATUS.md](STATUS.md) for a plain breakdown of what's actually been
 verified vs. written-but-unproven vs. not built yet (Sway's and KDE's own
 caveats, like unverified cursor positioning and KDE's lack of root-free
@@ -51,7 +51,7 @@ called out throughout this README.
 
 "Yes" means checked against a real running session (nested or headless,
 for Sway and KDE). "Written" means the code exists but has never been run on a real
-Windows machine. Details are in [Known limitations](#known-limitations)
+Windows machine. GNOME and other desktops are not supported. Details are in [Known limitations](#known-limitations)
 and [STATUS.md](STATUS.md).
 
 ## Tools it exposes
@@ -293,6 +293,20 @@ https://github.com/harry-sandhu/claudehands/issues/new/choose.
 If something breaks at any step above, please open an issue regardless;
 this is the one platform with no confirmed working install yet.
 
+## Safety
+
+This lets an AI see your screen and use your mouse and keyboard, with the
+same access you have.
+
+- Text on screen (a web page, an email, a chat message) can contain
+  instructions aimed at the AI. Watch what it does when the screen shows
+  content from people you don't trust.
+- Close or lock password managers, banking pages and private chats first.
+  Screenshots and clipboard contents are sent to the model.
+- There is no read-only mode in the server. To get one, allow only the
+  tools that look (`screenshot`, `list_windows`, `active_window`) in your
+  MCP client's permission settings and leave the rest asking every time.
+
 ## Known limitations
 
 - Linux: tested under Hyprland and (separately, less extensively) Sway
@@ -321,10 +335,10 @@ this is the one platform with no confirmed working install yet.
   tool, because `grim` can't capture KWin. Not every Plasma install has it.
   It has been checked on a headless KWin 6.8.4 with Spectacle 6.8.4, not on
   a real Plasma desktop and not on older Plasma 6 releases.
-- Linux: on a display scaled above 100%, a screenshot has more pixels than
-  the coordinates `move_mouse()`/`click_at()` use: at 150%, something seen
-  at pixel 300 is at coordinate 200. Divide by the scale, or use
-  `find_elements()`.
+- Linux: screenshots are taken at the size `move_mouse()`/`click_at()` use,
+  so on a scaled display they have less detail than the screen itself.
+  Checked on Hyprland at 160% and on KDE at 150% and 200%; Sway uses the
+  same `grim` option as Hyprland but wasn't re-run.
 - Linux: KDE has no root-free mouse or keyboard path at all -- confirmed
   live by running this project's own `_wayland_input.py`/
   `_wayland_keyboard.py` directly against a real nested KWin session:
@@ -351,20 +365,16 @@ this is the one platform with no confirmed working install yet.
   installed to test against.
 - Linux: `focus_window()`, `switch_workspace()`, `set_window_workspace()`,
   `toggle_floating()`, `move_window()`, `resize_window()`, `close_window()`,
-  and `move_mouse()` all try mainline Hyprland's plain-string dispatch first
-  (e.g. `hyprctl dispatch focuswindow address:...`). Some customized
-  Hyprland builds (observed: the "caelestia" dotfiles) route
-  `hyprctl dispatch` through a Lua layer instead, breaking that syntax
-  with an `hl.dispatch(...)` error; when that specific error appears,
-  these functions retry with the equivalent `hl.dsp.*` Lua call
-  (`backends/linux.py`'s `_dispatch()`). This fallback was reverse-engineered
-  against one such machine (by reading its dotfiles' own Lua config and
-  live-testing each call against real windows) and is not based on any
-  documented/stable API, so it may not match other Lua-dispatch builds.
+  and `move_mouse()` all try Hyprland's plain-string dispatch first
+  (e.g. `hyprctl dispatch focuswindow address:...`), which older releases
+  accept. Hyprland 0.57 reads every config as Lua and rejects that with an
+  `hl.dispatch(...)` error; these functions then retry with the matching
+  `hl.dsp.*` Lua call (`backends/linux.py`'s `_dispatch()`). The Lua calls
+  were run against Hyprland 0.57.2.
 - Linux: `move_mouse()` (and everything built on it: `click_at()`, `drag()`)
-  prefers Hyprland's `movecursor` dispatch for pixel-accurate positioning.
-  If that's unavailable (non-Hyprland compositor, or a Lua-dispatch build
-  that doesn't expose a cursor-move equivalent), it falls back to `ydotool`
+  prefers Hyprland's cursor dispatcher (`movecursor`, or `hl.dsp.cursor.move`
+  on 0.57+) for pixel-accurate positioning.
+  If that dispatch fails, it falls back to `ydotool`
   with a self-calibration step: `ydotool`'s own absolute positioning was
   found to land ~2x off the requested coordinate on this project's dev
   machine, so the fallback measures the real ratio (via a reference move
@@ -423,7 +433,8 @@ fallback behavior, stepping) and server.py's tool-level composition, by
 monkeypatching the single subprocess choke point (`linux._run`) or the
 relevant `pyautogui`/`pywin32` calls -- they don't touch a real compositor,
 `ydotoold`, or Windows API, so they run the same in CI as on either dev
-machine. They're a safety net for the logic in this repo, not a substitute
+machine. The one exception is a real screenshot test that runs only on
+Windows. They're a safety net for the logic in this repo, not a substitute
 for the live, on-machine testing described throughout this README and the
 CHANGELOG for anything that depends on real OS/compositor behavior.
 

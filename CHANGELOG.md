@@ -5,6 +5,17 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Hyprland 0.57: moving the pointer sent `hl.dsp.movecursor`, which doesn't
+  exist, and silently fell back to `ydotool`. It now uses
+  `hl.dsp.cursor.move`.
+- Scaled displays: screenshots are now taken in the same coordinates the
+  mouse uses, so clicks aimed from them land.
+- Windows: `screenshot()` could never work, because Pillow was missing.
+- `install.sh`: works on Fedora (writes the `ydotool` user service), gets
+  `uv` where the distro doesn't package it, and stops on GNOME.
+- GNOME and other desktops get a clear "not supported" error.
+- Docs: corrected claims about root-free mouse input, hypruse, Windows test
+  coverage and Anthropic's platforms. Added a safety section.
 - `screenshot()` now works on KDE, in all three modes (full screen, one
   window, region select). `v0.5.0` shipped with it broken: `grim` cannot
   capture KWin. KDE now uses its own screenshot tool, Spectacle, which has

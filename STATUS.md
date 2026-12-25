@@ -2,7 +2,7 @@
 
 Plain summary of what's actually proven to work, what's written but
 unproven, and what's not built at all. Updated as of `v0.5.0` plus the
-unreleased KDE screenshot fix (2026-12-25). See `CHANGELOG.md` for the
+unreleased fixes listed in `CHANGELOG.md` (2026-12-25). See `CHANGELOG.md` for the
 detailed history and `README.md`'s "Known limitations" for per-feature
 caveats.
 
@@ -70,9 +70,12 @@ Until `v0.2.0`, every mouse/keyboard action went through `ydotool`,
 which needs root once (to set up `/dev/uinput` access) regardless of
 what you were actually doing. That's no longer true:
 
-- **Mouse** (move, click, drag, scroll): root-free unconditionally, via
-  `_wayland_input.py`. `ydotool` is only used as a fallback if a
-  compositor doesn't support the Wayland protocol this needs.
+- **Mouse buttons and scroll** on Hyprland and Sway: root-free, via
+  `_wayland_input.py`. `ydotool` is only a fallback.
+- **Moving the pointer** is root-free on Hyprland only, through Hyprland's
+  own dispatcher. Sway and KDE still use `ydotool`. Until this was fixed,
+  Hyprland 0.57 used `ydotool` too: the code sent `hl.dsp.movecursor`, which
+  doesn't exist (the name is `hl.dsp.cursor.move`), and the fallback hid it.
 - **Keyboard against a native Wayland window**: root-free, via
   `_wayland_keyboard.py`.
 - **Keyboard against an XWayland window**: still needs `ydotool` (so
@@ -80,31 +83,13 @@ what you were actually doing. That's no longer true:
   uploaded via the root-free protocol -- confirmed live, not assumed;
   see the note above this section.
 
-So: on a desktop that's gone fully native-Wayland (increasingly the
-default), nothing claudehands does needs root at all anymore. The
-remaining root requirement is specifically "I need to type into an
-XWayland app," not a blanket requirement for all input.
+So on Hyprland with native Wayland apps, nothing here needs root. Typing
+into an XWayland app does, and so does moving the pointer on Sway and KDE.
 
-This was checked against hypruse directly, not assumed: installed
-hypruse 0.17.0 from PyPI and called its own `input.type_text()` live
-against a real XWayland `xterm` and a real native-Wayland `zenity
---entry`, on the default (non-named) seat its default/common path uses.
-Reading its source first explains why: on a default seat,
-`type_text()`/`key_combo()` shell out to the real `wtype` binary, the
-same binary and protocol already found broken against XWayland here;
-hypruse's own `VirtualKeyboard` class (used only on a named/second
-seat, for a different reason -- `wtype` can't target a seat) builds its
-keymap with the identical "one keycode per character" technique tried
-here, and a comment in hypruse's own `wire.py` already says why that
-doesn't help XWayland: "XWayland apps read the codes on the seat's
-layout," not whatever keymap the virtual keyboard just uploaded. The
-live test confirmed it: the same `type_text("Hello123")` call produced
-the correct text in `zenity`'s native-Wayland entry field, and
-`^[1223456` -- the same kind of garbled PC101-row keycode output
-documented above -- in the focused XWayland `xterm`. So this isn't a
-competitive gap; it's a limitation of the `zwp_virtual_keyboard_v1`
-protocol against XWayland that at least one other project hits too,
-and claudehands is at least as honest about it.
+An earlier version of this file said hypruse has the same XWayland typing
+problem. That was wrong: it was tested by calling an internal function, and
+hypruse's `keyboard` tool fixed it in 0.16.1 by using Hyprland's
+`sendshortcut`. That route isn't used here yet.
 
 ## Sway support
 
@@ -275,14 +260,12 @@ real desktop, and that specific step hasn't been confirmed end-to-end.
 
 - **The entire Windows backend** (`pyautogui` + `pywin32` + `uiautomation`
   for `find_elements()`), and its installer (`install.ps1`). All written
-  against documented APIs and have CI coverage (the backend's unit tests
-  run against the real packages, not just mocks; the installer's script
-  is only syntax-checked by CI, never actually run), but nobody has run
-  any of it against a real Windows desktop. `scripts/windows_smoke_test.py`
+  against documented APIs. CI runs the unit tests with the Windows
+  libraries replaced by stubs, plus one real screenshot test; the
+  installer's script is only syntax-checked. Nobody has run it on a real
+  Windows desktop. Screenshots could not work at all before Pillow was
+  added as a dependency. `scripts/windows_smoke_test.py`
   exercises `find_elements()` too now; see README for how to use it.
-- **The Lua-dispatch fallback** for customized Hyprland builds (seen on
-  one machine's "caelestia" dotfiles). Reverse-engineered from that one
-  case, unconfirmed elsewhere.
 - **Scroll unit scaling** without `wlrctl` installed, and Windows
   multi-monitor DPI coordinate handling. Both best-effort, not
   independently confirmed.
