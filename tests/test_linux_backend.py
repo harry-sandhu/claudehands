@@ -10,6 +10,7 @@ which is also why these tests can run in ordinary CI.
 """
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -386,6 +387,40 @@ def test_move_mouse_uses_dispatch_when_available(monkeypatch):
     calls = _recording_run(monkeypatch)
     linux.move_mouse(100, 200)
     assert calls == [["hyprctl", "dispatch", "movecursor", "100 200"]]
+
+
+def test_move_mouse_uses_the_lua_cursor_dispatcher_when_hyprland_asks_for_lua(monkeypatch):
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        if cmd[2] == "movecursor":  # what a Lua config answers to the plain syntax
+            return _completed(cmd, stdout="error: [string \"return hl.dispatch(movecursor 100 200)\"]", returncode=7)
+        return _completed(cmd, stdout="ok")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    linux.move_mouse(100, 200)
+    assert calls[1:] == [["hyprctl", "dispatch", "hl.dsp.cursor.move({x=100, y=200})"]]  # and no ydotool
+
+
+_HYPRLAND_LUA_STUBS = Path("/usr/share/hypr/stubs/hl.meta.lua")
+
+
+@pytest.mark.skipif(not _HYPRLAND_LUA_STUBS.exists(), reason="needs Hyprland's own list of Lua functions")
+def test_every_lua_dispatcher_we_send_exists_in_hyprland():
+    """`hl.dsp.movecursor` was sent for months and never existed: the call
+    failed and the ydotool fallback hid it."""
+    known, namespace = set(), None
+    for line in _HYPRLAND_LUA_STUBS.read_text().splitlines():
+        if header := re.match(r"---@class HL\.Dsp(\w*)Namespace", line):
+            namespace = header[1].lower()
+        elif namespace is not None and (field := re.match(r"---@field (\w+) ", line)):
+            known.add(f"{namespace}.{field[1]}" if namespace else field[1])
+        elif not line.startswith("---"):
+            namespace = None
+    sent = set(re.findall(r"hl\.dsp\.([a-z_]+(?:\.[a-z_]+)*)\(", Path(linux.__file__).read_text()))
+    assert sent and known
+    assert sent - known == set()
 
 
 def test_move_mouse_falls_back_to_calibrated_ydotool_on_dispatch_failure(monkeypatch):

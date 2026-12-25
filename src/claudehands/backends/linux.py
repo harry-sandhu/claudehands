@@ -625,7 +625,8 @@ def get_mouse_position() -> tuple[int, int]:
 def move_mouse(x: int, y: int) -> None:
     """Move the cursor to (x, y).
 
-    Prefers Hyprland's own `movecursor` dispatcher over ydotool's raw-evdev
+    Prefers Hyprland's own `movecursor` dispatcher (`hl.dsp.cursor.move` on a
+    Lua config) over ydotool's raw-evdev
     absolute positioning: ydotool's `-a` mode is reported unreliable on
     Wayland by multiple independent sources (its own issue tracker, and a
     Hyprland issue describing a simulated absolute move landing the
@@ -661,7 +662,7 @@ def move_mouse(x: int, y: int) -> None:
         _kde.move_mouse(x, y)
         return
     try:
-        _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.movecursor({{x={x}, y={y}}})", "hyprctl movecursor")
+        _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.cursor.move({{x={x}, y={y}}})", "hyprctl movecursor")
     except (RuntimeError, subprocess.TimeoutExpired):
         scale_x, scale_y = _calibrate_ydotool_scale()
         corrected_x = round(x / scale_x) if scale_x else x
