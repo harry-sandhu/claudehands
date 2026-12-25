@@ -1,10 +1,10 @@
-# Contributing to claudehands
+# Contributing to nimblehands
 
 ## Setup
 
 ```bash
-git clone https://github.com/harry-sandhu/claudehands.git
-cd claudehands
+git clone https://github.com/harry-sandhu/nimblehands.git
+cd nimblehands
 uv sync
 ```
 
@@ -15,7 +15,7 @@ pointing at your local clone instead of a fresh `git clone`.
 ## Project layout
 
 ```
-src/claudehands/
+src/nimblehands/
   server.py           # MCP tool definitions; delegates everything to a backend
   backends/
     __init__.py        # picks linux.py or windows.py via platform.system()

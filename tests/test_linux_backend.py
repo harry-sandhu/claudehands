@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from claudehands.backends import linux
+from nimblehands.backends import linux
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One-shot installer for claudehands.
+# One-shot installer for nimblehands.
 #
-#   curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/harry-sandhu/nimblehands/master/install.sh | bash
 #
 # or, from a local clone:
 #
@@ -23,8 +23,8 @@
 #     is the fallback.
 set -euo pipefail
 
-REPO_URL="https://github.com/harry-sandhu/claudehands.git"
-INSTALL_DIR="${CLAUDEHANDS_DIR:-$HOME/.local/share/claudehands}"
+REPO_URL="https://github.com/harry-sandhu/nimblehands.git"
+INSTALL_DIR="${NIMBLEHANDS_DIR:-$HOME/.local/share/nimblehands}"
 
 log() { printf '\033[1;32m==>\033[0m %s\n' "$1"; }
 warn() { printf '\033[1;33m==>\033[0m %s\n' "$1"; }
@@ -174,7 +174,7 @@ fi
 # timing (the uinput kernel module can load lazily, racing the rule), so
 # this is checked for real afterward rather than assumed to have worked.
 if $needs_udev_fix; then
-    udev_rule_file="/etc/udev/rules.d/99-claudehands-uinput.rules"
+    udev_rule_file="/etc/udev/rules.d/99-nimblehands-uinput.rules"
     udev_rule_content='KERNEL=="uinput", GROUP="input", MODE="0660", TAG+="uaccess"'
     if [ "$(sudo cat "$udev_rule_file" 2>/dev/null || true)" != "$udev_rule_content" ]; then
         log "Installing a udev rule for /dev/uinput access"
@@ -190,7 +190,7 @@ if [ -d "$INSTALL_DIR/.git" ]; then
     log "Updating existing checkout at $INSTALL_DIR"
     git -C "$INSTALL_DIR" pull --ff-only
 elif [ -e "$INSTALL_DIR" ]; then
-    die "$INSTALL_DIR already exists and isn't a git checkout of claudehands -- move it aside, or set CLAUDEHANDS_DIR to install somewhere else."
+    die "$INSTALL_DIR already exists and isn't a git checkout of nimblehands -- move it aside, or set NIMBLEHANDS_DIR to install somewhere else."
 else
     log "Cloning to $INSTALL_DIR"
     git clone "$REPO_URL" "$INSTALL_DIR"
@@ -246,7 +246,7 @@ fi
 # here, since whether it works yet depends on the relogin check below.
 log "Running a self-test (screenshot + window list; mouse/keyboard input isn't covered here)"
 if (cd "$INSTALL_DIR" && uv run python3 -c "
-from claudehands.backends import linux
+from nimblehands.backends import linux
 import json
 
 data = linux.screenshot()
@@ -265,13 +265,15 @@ fi
 
 # --- 7. Register with Claude Code ----------------------------------------
 if need claude; then
-    log "Registering claudehands with Claude Code (user scope)"
+    log "Registering nimblehands with Claude Code (user scope)"
+    claude mcp remove nimblehands --scope user >/dev/null 2>&1 || true
+    # The name up to 0.5.0; keeping both would give Claude two copies.
     claude mcp remove claudehands --scope user >/dev/null 2>&1 || true
-    claude mcp add claudehands --scope user -- "$(command -v uv)" --directory "$INSTALL_DIR" run claudehands
+    claude mcp add nimblehands --scope user -- "$(command -v uv)" --directory "$INSTALL_DIR" run nimblehands
 else
     warn "claude CLI not found on PATH; skipping MCP registration."
     warn "Once it's installed, run:"
-    warn "  claude mcp add claudehands --scope user -- uv --directory $INSTALL_DIR run claudehands"
+    warn "  claude mcp add nimblehands --scope user -- uv --directory $INSTALL_DIR run nimblehands"
 fi
 
 echo
@@ -280,7 +282,7 @@ if $relogin_needed; then
     warn "Log out and back in now (group membership needs a fresh session)."
     warn "After relogging in, verify mouse/keyboard input works:"
     warn "  ydotool mousemove -a 100 100   # cursor should jump; no error printed"
-    warn "Then open /mcp in Claude Code and enable claudehands."
+    warn "Then open /mcp in Claude Code and enable nimblehands."
 else
-    warn "Open /mcp in Claude Code and enable claudehands."
+    warn "Open /mcp in Claude Code and enable nimblehands."
 fi

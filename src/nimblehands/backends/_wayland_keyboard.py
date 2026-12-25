@@ -224,14 +224,14 @@ def _build_typing_keymap(text: str) -> tuple[str, list[int]]:
     )
     keymap_text = (
         'xkb_keymap {\n'
-        '    xkb_keycodes "claudehands" {\n'
+        '    xkb_keycodes "nimblehands" {\n'
         "        minimum = 8;\n"
         f"        maximum = {next_code};\n"
         f"{keycode_decls}\n"
         "    };\n"
-        '    xkb_types "claudehands" { include "complete" };\n'
-        '    xkb_compat "claudehands" { include "complete" };\n'
-        '    xkb_symbols "claudehands" {\n'
+        '    xkb_types "nimblehands" { include "complete" };\n'
+        '    xkb_compat "nimblehands" { include "complete" };\n'
+        '    xkb_symbols "nimblehands" {\n'
         f"{symbol_decls}\n"
         "    };\n"
         "};\n"
@@ -260,14 +260,14 @@ def _build_named_keymap() -> tuple[dict[str, int], str]:
     )
     keymap_text = (
         'xkb_keymap {\n'
-        '    xkb_keycodes "claudehands" {\n'
+        '    xkb_keycodes "nimblehands" {\n'
         "        minimum = 8;\n"
         f"        maximum = {next_code};\n"
         f"{keycode_decls}\n"
         "    };\n"
-        '    xkb_types "claudehands" { include "complete" };\n'
-        '    xkb_compat "claudehands" { include "complete" };\n'
-        '    xkb_symbols "claudehands" {\n'
+        '    xkb_types "nimblehands" { include "complete" };\n'
+        '    xkb_compat "nimblehands" { include "complete" };\n'
+        '    xkb_symbols "nimblehands" {\n'
         f"{symbol_decls}\n"
         "    };\n"
         "};\n"
@@ -379,7 +379,7 @@ class _VirtualKeyboard:
         if keymap_text == self._uploaded_keymap_text:
             return
         data = keymap_text.encode("utf-8") + b"\0"
-        fd, path = tempfile.mkstemp(prefix="claudehands-keymap-")
+        fd, path = tempfile.mkstemp(prefix="nimblehands-keymap-")
         try:
             os.unlink(path)
             os.ftruncate(fd, len(data))

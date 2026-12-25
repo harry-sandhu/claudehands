@@ -15,7 +15,7 @@ import pytest
 @pytest.mark.skipif(sys.platform != "win32", reason="needs real Windows")
 def test_screenshot_returns_a_real_picture():
     code = (
-        "from claudehands.backends import windows\n"
+        "from nimblehands.backends import windows\n"
         "data = windows.screenshot()\n"
         "assert data[:8] == b'\\x89PNG\\r\\n\\x1a\\n', data[:8]\n"
         "print(len(data))\n"

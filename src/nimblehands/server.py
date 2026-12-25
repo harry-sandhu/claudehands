@@ -1,5 +1,5 @@
 """MCP server exposing desktop-control tools, backed by whichever OS
-backend `claudehands.backends.get_backend()` selects (Linux/Wayland or
+backend `nimblehands.backends.get_backend()` selects (Linux/Wayland or
 Windows). See backends/linux.py and backends/windows.py for the actual
 OS calls."""
 
@@ -12,7 +12,7 @@ from mcp.types import ImageContent
 
 from .backends import get_backend
 
-mcp = MCPServer("claudehands")
+mcp = MCPServer("nimblehands")
 _backend = get_backend()
 
 

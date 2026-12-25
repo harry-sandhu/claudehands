@@ -1,4 +1,4 @@
-"""Windows backend smoke test for claudehands.
+"""Windows backend smoke test for nimblehands.
 
 backends/windows.py has never been run on a real Windows machine -- it was
 written against pyautogui/pywin32's documented APIs and only checked by
@@ -19,7 +19,7 @@ don't have a real foreground window to steal focus from). Needs Python
 
 When it's done: paste its full output, plus the two saved screenshot
 files, into a new issue using the "Platform confirmation" template --
-https://github.com/harry-sandhu/claudehands/issues/new/choose -- whether
+https://github.com/harry-sandhu/nimblehands/issues/new/choose -- whether
 everything passed or something broke. Either result is useful; right now
 nobody outside the original dev's Linux machine has ever run this code.
 """
@@ -34,7 +34,7 @@ if sys.platform != "win32":
 
 import win32gui
 
-from claudehands.backends import windows as backend
+from nimblehands.backends import windows as backend
 
 results: list[tuple[str, bool, str]] = []
 
@@ -61,7 +61,7 @@ def find_window(title_substr, timeout=5.0):
     return None
 
 
-print("=== claudehands Windows backend smoke test ===\n")
+print("=== nimblehands Windows backend smoke test ===\n")
 
 print("Opening Notepad as a disposable test window...")
 subprocess.Popen(["notepad.exe"])
@@ -92,7 +92,7 @@ backend.move_mouse(200, 150)
 check("click", lambda: backend.click())
 time.sleep(0.2)
 
-test_string = "claudehands windows smoke test 12345"
+test_string = "nimblehands windows smoke test 12345"
 check("type_text", lambda: backend.type_text(test_string))
 time.sleep(0.2)
 
@@ -125,17 +125,17 @@ check("scroll(-3)", lambda: backend.scroll(-3))
 print("\nTaking a screenshot of just this window...")
 img = check("screenshot(window=address)", lambda: backend.screenshot(window=address))
 if img:
-    with open("claudehands_window_screenshot.png", "wb") as f:
+    with open("nimblehands_window_screenshot.png", "wb") as f:
         f.write(img)
-    print(f"  Saved claudehands_window_screenshot.png ({len(img)} bytes) -- open it and "
+    print(f"  Saved nimblehands_window_screenshot.png ({len(img)} bytes) -- open it and "
           "confirm it actually shows Notepad with the typed/pasted text, not black/garbled.")
 
 print("\nFull-screen screenshot...")
 full = check("screenshot() (full screen)", lambda: backend.screenshot())
 if full:
-    with open("claudehands_fullscreen_screenshot.png", "wb") as f:
+    with open("nimblehands_fullscreen_screenshot.png", "wb") as f:
         f.write(full)
-    print(f"  Saved claudehands_fullscreen_screenshot.png ({len(full)} bytes).")
+    print(f"  Saved nimblehands_fullscreen_screenshot.png ({len(full)} bytes).")
 
 print("\nAccessibility test: find_elements() on the Notepad window...")
 elements = check("find_elements (no filter)", lambda: json.loads(backend.find_elements(address)))
@@ -168,13 +168,13 @@ print(f"{passed}/{len(results)} checks returned without raising.\n")
 print("""\
 This only confirms nothing *crashed* -- it doesn't catch a call that
 silently did the wrong thing. Please also:
-  1. Open claudehands_window_screenshot.png and confirm it actually shows
+  1. Open nimblehands_window_screenshot.png and confirm it actually shows
      the typed/pasted text and looks like Notepad, not garbled or blank.
   2. Confirm visually that Notepad actually minimized/maximized/restored
      at each step, if you were watching the screen.
   3. Paste this whole output, plus the two screenshots, into a new issue
      using the "Platform confirmation" template:
-     https://github.com/harry-sandhu/claudehands/issues/new/choose
+     https://github.com/harry-sandhu/nimblehands/issues/new/choose
 
 Notepad is still open with test text in it -- close it yourself (choose
 "Don't Save") when you're done; this script doesn't try to close it,

@@ -14,6 +14,6 @@ def get_backend() -> ModuleType:
         from . import windows
         return windows
     raise RuntimeError(
-        f"claudehands has no backend for {system!r}. "
+        f"nimblehands has no backend for {system!r}. "
         "Supported: Linux (Wayland/Hyprland), Windows."
     )

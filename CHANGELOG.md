@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Renamed from `claudehands` to `nimblehands`: package, command, MCP server
+  name, `NIMBLEHANDS_DIR` and repository links. Remove an old registration
+  with `claude mcp remove claudehands`.
+
 ### Fixed
 - Hyprland 0.57: moving the pointer sent `hl.dsp.movecursor`, which doesn't
   exist, and silently fell back to `ydotool`. It now uses

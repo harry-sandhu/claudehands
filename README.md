@@ -1,16 +1,17 @@
-# claudehands
+# nimblehands
 
-[![lint](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/lint.yml)
-[![test](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/claudehands/actions/workflows/test.yml)
-[![release](https://img.shields.io/github/v/release/harry-sandhu/claudehands)](https://github.com/harry-sandhu/claudehands/releases/latest)
-[![PyPI](https://img.shields.io/pypi/v/claudehands)](https://pypi.org/project/claudehands/)
-[![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
+[![lint](https://github.com/harry-sandhu/nimblehands/actions/workflows/lint.yml/badge.svg)](https://github.com/harry-sandhu/nimblehands/actions/workflows/lint.yml)
+[![test](https://github.com/harry-sandhu/nimblehands/actions/workflows/test.yml/badge.svg)](https://github.com/harry-sandhu/nimblehands/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/harry-sandhu/nimblehands)](https://github.com/harry-sandhu/nimblehands/releases/latest)
+[![PyPI](https://img.shields.io/pypi/v/nimblehands)](https://pypi.org/project/nimblehands/)
+[![license](https://img.shields.io/github/license/harry-sandhu/nimblehands)](LICENSE)
 
 A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
 or Sway): verified**, **KDE/KWin: partial**, and
 **Windows: experimental, untested on a real Windows machine**. **GNOME is
-not supported.** Anthropic's own "computer use" runs on macOS and Windows
-and is closed source; this is an open one that also runs on Linux. See
+not supported.** This project was called `claudehands` up to version 0.5.0.
+Anthropic's own "computer use" runs on macOS and Windows and is closed
+source; this is an open one that also runs on Linux. See
 [STATUS.md](STATUS.md) for a plain breakdown of what's actually been
 verified vs. written-but-unproven vs. not built yet (Sway's and KDE's own
 caveats, like unverified cursor positioning and KDE's lack of root-free
@@ -151,7 +152,7 @@ and [STATUS.md](STATUS.md).
 ### Linux (one command)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/harry-sandhu/claudehands/v0.2.0/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/harry-sandhu/nimblehands/v0.6.0/install.sh | bash
 ```
 
 This checks for `git` first, clones the repo, installs missing dependencies
@@ -188,13 +189,13 @@ you're in and tells you at the end:
 - If it says to log out and back in, do that first, then run the same
   command above afterward.
 
-Then open `/mcp` in Claude Code and confirm `claudehands` shows Connected.
+Then open `/mcp` in Claude Code and confirm `nimblehands` shows Connected.
 
 **Optional, for `find_elements()`:** install `at-spi2-core` and
 `python-gobject` (pacman; most distros ship equivalents, e.g.
 `python3-gi` + `at-spi2-core` on Debian/Ubuntu). This isn't installed by
 the script above since it's heavier than the rest and only one tool
-needs it. It's checked against the *system* Python, not claudehands's
+needs it. It's checked against the *system* Python, not nimblehands's
 own virtualenv (see the comment above `find_elements()` in
 `backends/linux.py` for why), so no `uv sync` is needed for it.
 
@@ -206,20 +207,20 @@ above additionally tries a udev rule to skip it, but that's an
 optimization, not a requirement:
 
 ```bash
-git clone https://github.com/harry-sandhu/claudehands.git
-cd claudehands
+git clone https://github.com/harry-sandhu/nimblehands.git
+cd nimblehands
 uv sync
 sudo usermod -aG input $USER
 systemctl --user enable --now ydotool.service
 # log out and back in
-claude mcp add claudehands --scope user -- uv --directory "$(pwd)" run claudehands
+claude mcp add nimblehands --scope user -- uv --directory "$(pwd)" run nimblehands
 ```
 
-claudehands is also on PyPI, so instead of cloning, you can register it
+nimblehands is also on PyPI, so instead of cloning, you can register it
 directly via `uvx` (no local checkout needed):
 
 ```bash
-claude mcp add claudehands --scope user -- uvx claudehands
+claude mcp add nimblehands --scope user -- uvx nimblehands
 ```
 
 This only replaces getting the Python package itself.
@@ -231,7 +232,7 @@ packages or touch `/dev/uinput` permissions.
 ### Windows
 
 ```powershell
-irm https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.ps1 | iex
+irm https://raw.githubusercontent.com/harry-sandhu/nimblehands/master/install.ps1 | iex
 ```
 
 This checks for `git`, installs `uv` if it's missing (via the official
@@ -250,17 +251,17 @@ If you'd rather see every step:
 Requires **Python 3.12+** and **`uv`** on PATH first.
 
 ```powershell
-git clone https://github.com/harry-sandhu/claudehands.git
-cd claudehands
+git clone https://github.com/harry-sandhu/nimblehands.git
+cd nimblehands
 uv sync
-claude mcp add claudehands --scope user -- uv --directory "$PWD" run claudehands
+claude mcp add nimblehands --scope user -- uv --directory "$PWD" run nimblehands
 ```
 
-claudehands is also on PyPI, so instead of cloning, you can register it
+nimblehands is also on PyPI, so instead of cloning, you can register it
 directly via `uvx` (no local checkout needed):
 
 ```powershell
-claude mcp add claudehands --scope user -- uvx claudehands
+claude mcp add nimblehands --scope user -- uvx nimblehands
 ```
 
 Verify the Python package itself works before relying on it through Claude
@@ -268,11 +269,11 @@ Code: this doesn't touch Claude Code or the MCP registration, just proves
 `pyautogui`/`pywin32` and the package import correctly on your machine:
 
 ```powershell
-uv run python -c "from claudehands.backends import windows; print(windows.list_windows())"
+uv run python -c "from nimblehands.backends import windows; print(windows.list_windows())"
 ```
 
 That should print a JSON list of your open windows. If it does, open `/mcp`
-in Claude Code and confirm `claudehands` shows Connected.
+in Claude Code and confirm `nimblehands` shows Connected.
 
 For a much more thorough check, run the smoke test:
 
@@ -288,7 +289,7 @@ original dev's Linux machine has ever run this backend, so a report
 either way (it worked / here's what broke) directly improves this
 section. Paste the script's output, plus the two screenshots it saves,
 into a new issue using the "Platform confirmation" template:
-https://github.com/harry-sandhu/claudehands/issues/new/choose.
+https://github.com/harry-sandhu/nimblehands/issues/new/choose.
 
 If something breaks at any step above, please open an issue regardless;
 this is the one platform with no confirmed working install yet.

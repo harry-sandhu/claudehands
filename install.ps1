@@ -1,6 +1,6 @@
-# One-shot installer for claudehands, for Windows.
+# One-shot installer for nimblehands, for Windows.
 #
-#   irm https://raw.githubusercontent.com/harry-sandhu/claudehands/master/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/harry-sandhu/nimblehands/master/install.ps1 | iex
 #
 # or, from a local clone:
 #
@@ -22,8 +22,8 @@ function Have($cmd) {
     return [bool](Get-Command $cmd -ErrorAction SilentlyContinue)
 }
 
-$RepoUrl = "https://github.com/harry-sandhu/claudehands.git"
-$InstallDir = if ($env:CLAUDEHANDS_DIR) { $env:CLAUDEHANDS_DIR } else { Join-Path $env:USERPROFILE ".local\share\claudehands" }
+$RepoUrl = "https://github.com/harry-sandhu/nimblehands.git"
+$InstallDir = if ($env:NIMBLEHANDS_DIR) { $env:NIMBLEHANDS_DIR } else { Join-Path $env:USERPROFILE ".local\share\nimblehands" }
 
 # --- 0. Prerequisites this script cannot install for you ---------------
 if (-not (Have "git")) {
@@ -54,7 +54,7 @@ if (Test-Path (Join-Path $InstallDir ".git")) {
     git -C $InstallDir pull --ff-only
     if ($LASTEXITCODE -ne 0) { Die "git pull failed in $InstallDir" }
 } elseif (Test-Path $InstallDir) {
-    Die "$InstallDir already exists and isn't a git checkout of claudehands -- move it aside, or set `$env:CLAUDEHANDS_DIR to install somewhere else."
+    Die "$InstallDir already exists and isn't a git checkout of nimblehands -- move it aside, or set `$env:NIMBLEHANDS_DIR to install somewhere else."
 } else {
     Log "Cloning to $InstallDir"
     git clone $RepoUrl $InstallDir
@@ -76,7 +76,7 @@ Log "Running a self-test (window list + package import)"
 Push-Location $InstallDir
 try {
     uv run python -c @"
-from claudehands.backends import windows
+from nimblehands.backends import windows
 import json
 
 windows_list = json.loads(windows.list_windows())
@@ -96,19 +96,21 @@ Warn "For a much more thorough check, run: uv run python scripts/windows_smoke_t
 Warn "(from $InstallDir) -- it drives a disposable Notepad window through every"
 Warn "function in the Windows backend and prints a PASS/FAIL report. Please file"
 Warn "the result as an issue using the 'Platform confirmation' template:"
-Warn "https://github.com/harry-sandhu/claudehands/issues/new/choose"
+Warn "https://github.com/harry-sandhu/nimblehands/issues/new/choose"
 
 # --- 5. Register with Claude Code -----------------------------------------
 if (Have "claude") {
-    Log "Registering claudehands with Claude Code (user scope)"
+    Log "Registering nimblehands with Claude Code (user scope)"
+    claude mcp remove nimblehands --scope user 2>$null | Out-Null
+    # The name up to 0.5.0; keeping both would give Claude two copies.
     claude mcp remove claudehands --scope user 2>$null | Out-Null
-    claude mcp add claudehands --scope user -- uv --directory $InstallDir run claudehands
+    claude mcp add nimblehands --scope user -- uv --directory $InstallDir run nimblehands
 } else {
     Warn "claude CLI not found on PATH; skipping MCP registration."
     Warn "Once it's installed, run:"
-    Warn "  claude mcp add claudehands --scope user -- uv --directory $InstallDir run claudehands"
+    Warn "  claude mcp add nimblehands --scope user -- uv --directory $InstallDir run nimblehands"
 }
 
 Write-Host ""
 Log "Done."
-Warn "Open /mcp in Claude Code and enable claudehands."
+Warn "Open /mcp in Claude Code and enable nimblehands."

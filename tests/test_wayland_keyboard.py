@@ -13,7 +13,7 @@ import sys
 
 import pytest
 
-from claudehands.backends import _wayland_keyboard as wk
+from nimblehands.backends import _wayland_keyboard as wk
 
 _NEEDS_AF_UNIX = pytest.mark.skipif(
     not hasattr(socket, "AF_UNIX"), reason="this platform's socket module has no AF_UNIX"

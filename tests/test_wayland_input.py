@@ -11,7 +11,7 @@ import struct
 
 import pytest
 
-from claudehands.backends import _wayland_input as wi
+from nimblehands.backends import _wayland_input as wi
 
 # This module is only ever used from linux.py, so it's fine for its real
 # constructor (which opens an AF_UNIX socket) to be untestable on a

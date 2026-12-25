@@ -1,5 +1,5 @@
 [project]
-name = "claudehands"
+name = "nimblehands"
 version = "0.5.0"
 description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl, swaymsg, or KWin scripting; Windows via pyautogui/pywin32)"
 readme = "README.md"
@@ -27,13 +27,13 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/harry-sandhu/claudehands"
-Repository = "https://github.com/harry-sandhu/claudehands"
-Issues = "https://github.com/harry-sandhu/claudehands/issues"
-Changelog = "https://github.com/harry-sandhu/claudehands/blob/master/CHANGELOG.md"
+Homepage = "https://github.com/harry-sandhu/nimblehands"
+Repository = "https://github.com/harry-sandhu/nimblehands"
+Issues = "https://github.com/harry-sandhu/nimblehands/issues"
+Changelog = "https://github.com/harry-sandhu/nimblehands/blob/master/CHANGELOG.md"
 
 [project.scripts]
-claudehands = "claudehands:main"
+nimblehands = "nimblehands:main"
 
 [dependency-groups]
 dev = ["pytest>=8.0", "ruff>=0.8", "mypy>=1.13"]

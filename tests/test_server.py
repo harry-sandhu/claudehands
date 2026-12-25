@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from claudehands import server
+from nimblehands import server
 
 
 class FakeBackend:

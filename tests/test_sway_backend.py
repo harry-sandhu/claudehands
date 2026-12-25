@@ -17,7 +17,7 @@ import subprocess
 
 import pytest
 
-from claudehands.backends import _sway
+from nimblehands.backends import _sway
 
 
 def _completed(cmd, stdout="", stderr="", returncode=0):

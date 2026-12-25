@@ -981,11 +981,11 @@ def _virtual_pointer_axis(vertical: float = 0, horizontal: float = 0) -> bool:
         return False
 
 
-# find_elements() shells out to the *system* python3 (not claudehands's own
+# find_elements() shells out to the *system* python3 (not nimblehands's own
 # uv-managed virtualenv) to run this script, because PyGObject (the `gi`
 # module, needed for AT-SPI) is a C extension tied to the system's
 # gobject-introspection/glib libraries -- it's installed via the distro's
-# package manager (pacman's python-gobject), not pip, and claudehands's own
+# package manager (pacman's python-gobject), not pip, and nimblehands's own
 # venv has no visibility into it. This mirrors how every other capability in
 # this file reaches real system state: by shelling out to a real binary
 # (hyprctl, ydotool, grim) rather than importing a Python binding for it.
@@ -1069,7 +1069,7 @@ def _find_system_python3() -> str:
         "couldn't find a system python3 (tried: "
         + ", ".join(_ATSPI_PYTHON_CANDIDATES)
         + ") -- find_elements() needs AT-SPI's PyGObject bindings, which live "
-        "outside claudehands's own virtualenv on purpose. See README's "
+        "outside nimblehands's own virtualenv on purpose. See README's "
         "accessibility section."
     )
 
@@ -1104,7 +1104,7 @@ def find_elements(address: str, role: str | None = None, name_contains: str | No
                 "AT-SPI accessibility bindings aren't installed on this system's "
                 "Python (checked "
                 + python3
-                + ", not claudehands's own virtualenv -- see the comment above "
+                + ", not nimblehands's own virtualenv -- see the comment above "
                 "find_elements() in linux.py). Install at-spi2-core and "
                 "python-gobject (pacman), or your distro's equivalent."
             )
@@ -1118,7 +1118,7 @@ def find_elements(address: str, role: str | None = None, name_contains: str | No
             "launched with it force-enabled (GTK apps: "
             "GTK_MODULES=gail:atk-bridge; Chromium-based apps: "
             "--force-renderer-accessibility). This is a limitation of the "
-            "target app, not of claudehands."
+            "target app, not of nimblehands."
         )
     left, top = client.get("at", [0, 0])
     elements = data["elements"]

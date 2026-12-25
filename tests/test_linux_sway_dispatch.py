@@ -12,7 +12,7 @@ silently calling a real (or missing) hyprctl binary.
 
 import pytest
 
-from claudehands.backends import linux
+from nimblehands.backends import linux
 
 
 @pytest.fixture(autouse=True)

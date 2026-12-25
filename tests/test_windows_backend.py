@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from claudehands.backends import windows
+from nimblehands.backends import windows
 
 # -- _hwnd ---------------------------------------------------------------------
 

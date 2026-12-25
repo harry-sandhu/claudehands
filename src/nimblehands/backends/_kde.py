@@ -181,7 +181,7 @@ def _run_script(js_body: str, timeout: float = 5.0) -> str:
     """
     qdbus = _qdbus_bin()
     nonce = uuid.uuid4().hex
-    marker = f"CLAUDEHANDS:{nonce}:"
+    marker = f"NIMBLEHANDS:{nonce}:"
     # js_body runs inside an IIFE, not bare at top level -- confirmed live
     # that a bare top-level `return` (used by _window_js()/_find_desktop_js()
     # below to stop a script early after a not-found error) is itself a
@@ -193,12 +193,12 @@ def _run_script(js_body: str, timeout: float = 5.0) -> str:
         "function emit(x) { print(" + repr(marker) + " + x); }\n"
         "try {\n(function() {\n" + js_body + "\n})();\n} catch (e) { emit(\"ERROR:\" + e); }"
     )
-    fd, path_str = tempfile.mkstemp(suffix=".js", prefix="claudehands-kde-")
+    fd, path_str = tempfile.mkstemp(suffix=".js", prefix="nimblehands-kde-")
     path = Path(path_str)
     try:
         with os.fdopen(fd, "w") as f:
             f.write(wrapped)
-        plugin_name = "claudehands" + nonce
+        plugin_name = "nimblehands" + nonce
         pid = _kwin_pid()
         _require_ok(
             _run([qdbus, "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), plugin_name]),
@@ -267,7 +267,7 @@ def screenshot(geometry: str | None = None) -> bytes:
             "isn't installed. The package is `spectacle` on Arch and Fedora, "
             "`kde-spectacle` on Debian and Ubuntu."
         )
-    with tempfile.TemporaryDirectory(prefix="claudehands-kde-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="nimblehands-kde-") as tmp:
         path = Path(tmp) / "screen.png"
         result = _run(
             [spectacle, "--new-instance", "--background", "--nonotify", "--fullscreen", "--output", str(path)],

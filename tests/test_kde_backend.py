@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from claudehands.backends import _kde
+from nimblehands.backends import _kde
 
 
 def _recording_run_script(monkeypatch, return_value="ok"):

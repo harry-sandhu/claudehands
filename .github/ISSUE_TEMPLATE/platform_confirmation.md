@@ -1,6 +1,6 @@
 ---
 name: Platform confirmation
-about: Report that claudehands works (or doesn't) on a platform/compositor combo
+about: Report that nimblehands works (or doesn't) on a platform/compositor combo
 title: "Confirmed on: "
 labels: platform-confirmation
 ---

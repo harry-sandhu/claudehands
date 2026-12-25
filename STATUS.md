@@ -285,10 +285,9 @@ real desktop, and that specific step hasn't been confirmed end-to-end.
 
 ## Published
 
-- **PyPI**: `pip install claudehands` works -- published via trusted
-  publishing (no token stored anywhere) when `v0.2.0` was tagged.
-  Verified with a real install into a clean virtualenv straight from
-  PyPI, not just the local build check.
+- **PyPI**: publishing works through trusted publishing (no token stored
+  anywhere), and was verified with a real install under the old name
+  `claudehands` (up to 0.5.0). `nimblehands` is not on PyPI yet.
 
 ## Not built yet
 
