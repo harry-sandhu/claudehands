@@ -394,7 +394,10 @@ same access you have.
   UK, German and French layouts. It falls back to `ydotool` (which needs
   root once) when the text has a character your first keyboard layout has no
   key for (including dead keys, such as `^` on a German layout), when
-  another layout is active, and for `key_down()`/`key_up()`. On Sway,
+  another layout is active, and for `key_down()`/`key_up()`. It also falls
+  back while another program's virtual keyboard is Hyprland's main keyboard
+  (another running copy of this server from an older version, or a tool like
+  `wtype`); pressing a key on your own keyboard ends that. On Sway,
   XWayland typing always uses `ydotool`.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display: not useful in a fully unattended loop, only when a human
