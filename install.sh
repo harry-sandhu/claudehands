@@ -42,8 +42,25 @@ uinput_accessible() {
 need git || die "git is required but not found on PATH -- install it first, then re-run this script."
 
 # --- 1. Dependency check -----------------------------------------------
+# What's needed depends on the compositor, picked the same way
+# backends/linux.py picks its backend. Hyprland is the fallback.
+desktop=hyprland
+if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    if [ -n "${SWAYSOCK:-}" ]; then
+        desktop=sway
+    elif [[ "${XDG_CURRENT_DESKTOP:-}" == *[Kk][Dd][Ee]* ]]; then
+        desktop=kde
+    fi
+fi
+case "$desktop" in
+    hyprland) required=(grim slurp ydotool hyprctl wl-copy uv) ;;
+    sway) required=(grim slurp ydotool wl-copy uv) ;;
+    kde) required=(spectacle slurp ydotool wl-copy uv) ;; # grim can't capture KWin
+esac
+log "Setting up for: $desktop"
+
 missing=()
-for bin in grim slurp ydotool hyprctl wl-copy uv; do
+for bin in "${required[@]}"; do
     need "$bin" || missing+=("$bin")
 done
 
@@ -89,6 +106,7 @@ if [ "${#missing[@]}" -gt 0 ]; then
                 uv) pkgs+=("uv") ;;
                 wl-copy) pkgs+=("wl-clipboard") ;;
                 hyprctl) hypr_missing=true ;;
+                spectacle) pkgs+=("kde-spectacle") ;;
                 *) pkgs+=("$m") ;;
             esac
         done
@@ -192,10 +210,10 @@ else
 fi
 
 # --- 6. Self-test ---------------------------------------------------------
-# Exercises grim/hyprctl and that the Python package itself imports and
-# runs -- this is a real, if partial, end-to-end check, unlike a bare
-# `ydotool mousemove` which only proves /dev/uinput access and says nothing
-# about grim/hyprctl/the Python package. Mouse/keyboard input isn't tested
+# Exercises screenshots, window listing, and that the Python package itself
+# imports and runs -- this is a real, if partial, end-to-end check, unlike a
+# bare `ydotool mousemove` which only proves /dev/uinput access and says
+# nothing about any of those. Mouse/keyboard input isn't tested
 # here, since whether it works yet depends on the relogin check below.
 log "Running a self-test (screenshot + window list; mouse/keyboard input isn't covered here)"
 if (cd "$INSTALL_DIR" && uv run python3 -c "
@@ -210,10 +228,10 @@ assert isinstance(windows, list), 'list_windows() did not return a JSON list'
 
 print(f'OK: screenshot {len(data)} bytes, {len(windows)} window(s) listed')
 "); then
-    log "Self-test passed: grim, hyprctl, and the Python package all work."
+    log "Self-test passed: screenshots, window listing, and the Python package all work."
 else
-    warn "Self-test failed -- grim/slurp/hyprctl or the Python package aren't working yet."
-    warn "Check that you're running this inside a Hyprland session, and that grim/hyprctl are actually on PATH."
+    warn "Self-test failed -- the screenshot or window tools, or the Python package, aren't working yet."
+    warn "Check that you're running this from inside a Hyprland, Sway, or KDE session (not SSH or a bare console)."
 fi
 
 # --- 7. Register with Claude Code ----------------------------------------

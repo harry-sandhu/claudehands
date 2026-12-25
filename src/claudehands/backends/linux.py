@@ -1,16 +1,16 @@
-"""Linux/Wayland backend: grim/slurp, ydotool, wl-clipboard, plus hyprctl
-(Hyprland), swaymsg (Sway), or KWin's own scripting D-Bus interface (KDE)
-for window/workspace/cursor management, whichever compositor is actually
-running -- detected once via _SWAY_ACTIVE/_KDE_ACTIVE below and dispatched
-out to _sway.py/_kde.py for the compositor-specific pieces, with every call
-to one clearly marked `if _SWAY_ACTIVE:`/`if _KDE_ACTIVE:`. Hyprland is the
-far more thoroughly tested target (this project's original one); Sway and
-KDE support were each added and live-verified against a real nested session
-afterward -- see STATUS.md for exactly what was confirmed on each, which
-differs more between Hyprland/Sway and KDE than between Hyprland and Sway
-(KWin is not wlroots-based, so several things that carried over unchanged
-from Hyprland to Sway do not carry over to KDE at all -- see _kde.py's
-module docstring).
+"""Linux/Wayland backend: grim/slurp (Spectacle in place of grim on KDE),
+ydotool, wl-clipboard, plus hyprctl (Hyprland), swaymsg (Sway), or KWin's
+own scripting D-Bus interface (KDE) for window/workspace/cursor management,
+whichever compositor is actually running -- detected once via
+_SWAY_ACTIVE/_KDE_ACTIVE below and dispatched out to _sway.py/_kde.py for
+the compositor-specific pieces, with every call to one clearly marked `if
+_SWAY_ACTIVE:`/`if _KDE_ACTIVE:`. Hyprland is the far more thoroughly
+tested target (this project's original one); Sway and KDE support were each
+added and live-verified against a real nested session afterward -- see
+STATUS.md for exactly what was confirmed on each, which differs more
+between Hyprland/Sway and KDE than between Hyprland and Sway (KWin is not
+wlroots-based, so several things that carried over unchanged from Hyprland
+to Sway do not carry over to KDE at all -- see _kde.py's module docstring).
 
 Keyboard input (type_text, press_combo, key_down, key_up) prefers a
 root-free path -- _wayland_keyboard.py's direct zwp_virtual_keyboard_v1
@@ -260,26 +260,29 @@ def _client_info(address: str) -> dict:
 
 def screenshot(region: bool = False, window: str | None = None) -> bytes:
     """Capture the screen. `window`, if given, captures just that window's
-    geometry (from `hyprctl clients -j`) instead of the whole output --
-    takes precedence over `region` if both are passed."""
+    geometry (see _client_info()) instead of the whole output -- takes
+    precedence over `region` if both are passed. KDE needs its own capture
+    tool, see _kde.screenshot()."""
+    geometry = None
+    if window is not None:
+        match = _client_info(window)
+        x, y = match["at"]
+        w, h = match["size"]
+        geometry = f"{x},{y} {w}x{h}"
+    elif region:
+        # No timeout: this blocks on a human interactively dragging out
+        # a region on screen, which can take arbitrarily long -- the
+        # usual 10s default would abort a slow selection outright.
+        slurp_result = _run(["slurp"], timeout=None)
+        _require_ok(slurp_result, "slurp region selection")
+        geometry = slurp_result.stdout.strip()
+    if _KDE_ACTIVE:
+        return _kde.screenshot(geometry)
     with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
         path = Path(f.name)
     try:
-        cmd = ["grim"]
-        if window is not None:
-            match = _client_info(window)
-            x, y = match["at"]
-            w, h = match["size"]
-            cmd += ["-g", f"{x},{y} {w}x{h}"]
-        elif region:
-            # No timeout: this blocks on a human interactively dragging out
-            # a region on screen, which can take arbitrarily long -- the
-            # usual 10s default would abort a slow selection outright.
-            slurp_result = _run(["slurp"], timeout=None)
-            _require_ok(slurp_result, "slurp region selection")
-            cmd += ["-g", slurp_result.stdout.strip()]
-        cmd.append(str(path))
-        _require_ok(_run(cmd), "grim screenshot")
+        area = [] if geometry is None else ["-g", geometry]
+        _require_ok(_run(["grim", *area, str(path)]), "grim screenshot")
         return path.read_bytes()
     finally:
         path.unlink(missing_ok=True)

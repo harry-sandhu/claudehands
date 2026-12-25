@@ -10,6 +10,8 @@ a bug that fell through to the hyprctl path by mistake fails loudly instead
 of silently calling a real (or missing) hyprctl binary.
 """
 
+import subprocess
+
 import pytest
 
 from claudehands.backends import linux
@@ -29,6 +31,39 @@ def _kde_active(monkeypatch):
 def test_client_info_dispatches_to_kde(monkeypatch):
     monkeypatch.setattr(linux._kde, "client_info", lambda address: {"address": address, "called": True})
     assert linux._client_info("{abc}") == {"address": "{abc}", "called": True}
+
+
+def _recording_screenshot(monkeypatch):
+    calls = []
+    monkeypatch.setattr(linux._kde, "screenshot", lambda geometry: calls.append(geometry) or b"picture")
+    return calls
+
+
+def test_screenshot_dispatches_to_kde(monkeypatch):
+    calls = _recording_screenshot(monkeypatch)
+    assert linux.screenshot() == b"picture"
+    assert calls == [None]
+
+
+def test_screenshot_of_a_window_passes_its_geometry_to_kde(monkeypatch):
+    calls = _recording_screenshot(monkeypatch)
+    monkeypatch.setattr(linux._kde, "client_info", lambda address: {"at": [10.5, 20], "size": [300, 400.25]})
+    assert linux.screenshot(window="{abc}") == b"picture"
+    assert calls == ["10.5,20 300x400.25"]
+
+
+def test_screenshot_region_uses_slurp_but_not_grim_on_kde(monkeypatch):
+    calls = _recording_screenshot(monkeypatch)
+    commands = []
+
+    def fake(cmd, timeout=10):
+        commands.append((cmd, timeout))
+        return subprocess.CompletedProcess(cmd, 0, stdout="100,100 50x50\n", stderr="")
+
+    monkeypatch.setattr(linux, "_run", fake)
+    assert linux.screenshot(region=True) == b"picture"
+    assert commands == [(["slurp"], None)]
+    assert calls == ["100,100 50x50"]
 
 
 def test_list_windows_dispatches_to_kde(monkeypatch):

@@ -7,7 +7,7 @@
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
 A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
-or Sway): verified**, **KDE/KWin: partial, screenshots don't work yet**, and
+or Sway): verified**, **KDE/KWin: partial**, and
 **Windows: experimental, untested on a real Windows machine**. Anthropic's
 own "computer use" feature is macOS-only and closed-source; this fills the
 same role elsewhere. See
@@ -17,8 +17,8 @@ caveats, like unverified cursor positioning and KDE's lack of root-free
 input, are there too -- neither is identical to the Hyprland support).
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
-  `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`. The
-  backend that's actually been run and verified end-to-end (launching an
+  `wl-clipboard`, and Spectacle in place of `grim` on KDE) instead of
+  X11-only ones like `xdotool`/`scrot`. The backend that's actually been run and verified end-to-end (launching an
   app, screenshotting it, clicking in it).
 - **Windows**: `pyautogui` + `pywin32`. Written against their documented
   APIs but never run on a real Windows machine; see the callout below
@@ -43,14 +43,14 @@ called out throughout this README.
 | Window management | Yes | Yes | Yes | Written |
 | Workspaces | Yes | Yes | Yes (virtual desktops) | No |
 | Toggle floating | Yes | Yes | Not applicable | Not applicable |
-| Screenshots | Yes | Yes | **No** | Written, no region select |
+| Screenshots | Yes | Yes | Yes, through Spectacle | Written, no region select |
 | Mouse buttons without root | Yes | Yes | No, uses `ydotool` | Not applicable |
 | Typing without root | Native Wayland windows | Native Wayland windows | No, uses `ydotool` | Not applicable |
 | Move cursor to a position | Yes | Unreliable | Unverified | Written |
 | Read cursor position | Yes | No | Yes | Written |
 
-"Yes" means checked against a real running session (nested, for Sway and
-KDE). "Written" means the code exists but has never been run on a real
+"Yes" means checked against a real running session (nested or headless,
+for Sway and KDE). "Written" means the code exists but has never been run on a real
 Windows machine. Details are in [Known limitations](#known-limitations)
 and [STATUS.md](STATUS.md).
 
@@ -223,7 +223,8 @@ claude mcp add claudehands --scope user -- uvx claudehands
 ```
 
 This only replaces getting the Python package itself.
-`grim`/`slurp`/`ydotool`/`hyprctl` and the `input` group/udev setup from
+`grim`/`slurp`/`ydotool`/`hyprctl` (on KDE: Spectacle instead of `grim`,
+and no `hyprctl`) and the `input` group/udev setup from
 above are still on you either way -- `uvx`/`pip` can't install system
 packages or touch `/dev/uinput` permissions.
 
@@ -307,7 +308,7 @@ this is the one platform with no confirmed working install yet.
   below) -- see STATUS.md's "KDE support" section. Other wlroots
   compositors beyond Hyprland/Sway, and non-KWin KDE setups, haven't
   been tried; `grim` only works where the compositor supports its screen
-  capture protocols (KWin doesn't, see below), and `ydotool` goes
+  capture protocols (KWin doesn't, so Spectacle is used there), and `ydotool` goes
   through `/dev/uinput` directly, so it's compositor- and
   X11-vs-Wayland-agnostic. An earlier version used `wtype` for keyboard
   input instead; it was replaced after live testing showed it delivers
@@ -316,10 +317,14 @@ this is the one platform with no confirmed working install yet.
   0, but the receiving app got empty/wrong bytes instead of what was
   sent) while working fine on native Wayland clients. `ydotool` was
   verified correct against both.
-- Linux: `screenshot()` doesn't work on KDE, in any mode. It relies on
-  `grim`, which fails against KWin 6.8.4 with "compositor doesn't support
-  the screen capture protocol". Window management still works there, but
-  Claude can't see the screen through this server.
+- Linux: on KDE, `screenshot()` needs Spectacle, KDE's own screenshot
+  tool, because `grim` can't capture KWin. Not every Plasma install has it.
+  It has been checked on a headless KWin 6.8.4 with Spectacle 6.8.4, not on
+  a real Plasma desktop and not on older Plasma 6 releases.
+- Linux: on a display scaled above 100%, a screenshot has more pixels than
+  the coordinates `move_mouse()`/`click_at()` use: at 150%, something seen
+  at pixel 300 is at coordinate 200. Divide by the scale, or use
+  `find_elements()`.
 - Linux: KDE has no root-free mouse or keyboard path at all -- confirmed
   live by running this project's own `_wayland_input.py`/
   `_wayland_keyboard.py` directly against a real nested KWin session:

@@ -4,12 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- `screenshot()` now works on KDE, in all three modes (full screen, one
+  window, region select). `v0.5.0` shipped with it broken: `grim` cannot
+  capture KWin. KDE now uses its own screenshot tool, Spectacle, which has
+  to be installed. It runs with a temporary settings folder, so it leaves
+  your Spectacle settings and clipboard alone. Checked on a headless KWin
+  6.8.4, not on a real Plasma desktop; see STATUS.md.
+- `install.sh` now picks its tool list for the desktop it runs in. On KDE
+  it installs Spectacle instead of `grim`, and on KDE and Sway it no longer
+  asks for Hyprland.
+
 ### Changed
 - `README.md`: added a platform support table covering Hyprland, Sway,
-  KDE, and Windows.
-- `README.md`/`STATUS.md`: documented that `screenshot()` doesn't work on
-  KDE. `v0.5.0` shipped without testing it; `grim` fails against KWin
-  because KWin doesn't support its screen capture protocol.
+  KDE, and Windows, and noted that screenshot pixels don't match click
+  coordinates on scaled displays.
 
 ## [0.5.0] - 2026-12-25
 

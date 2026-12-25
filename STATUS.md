@@ -1,8 +1,8 @@
 # Status
 
 Plain summary of what's actually proven to work, what's written but
-unproven, and what's not built at all. Updated as of `v0.4.0` plus the
-unreleased KDE work below (2026-12-25). See `CHANGELOG.md` for the
+unproven, and what's not built at all. Updated as of `v0.5.0` plus the
+unreleased KDE screenshot fix (2026-12-25). See `CHANGELOG.md` for the
 detailed history and `README.md`'s "Known limitations" for per-feature
 caveats.
 
@@ -202,14 +202,38 @@ app, a real on-screen result checked, not just "no exception"):
 - `get_mouse_position()`: works on KDE. `workspace.cursorPos` is readable
   (confirmed live), unlike Sway, which has no cursor query at all.
 
-Three real gaps, found by testing, not assumed from "KWin isn't
+### Screenshots on KDE
+
+`v0.5.0` shipped with `screenshot()` broken on KDE: `grim` 1.5.0 exits 1
+with "compositor doesn't support the screen capture protocol" against
+KWin, and nobody had run it there. It now goes through Spectacle, KDE's
+own screenshot tool, cropping its full-screen picture for one window or a
+selected region. KWin's own capture interface was not used: on Plasma 6.0
+to 6.7 it only answers approved programs, and approving a Python
+interpreter would approve every Python script on the machine.
+
+Checked on a headless `kwin_wayland --virtual` 6.8.4 with Spectacle 6.8.4,
+through `linux.py`'s own `screenshot()`:
+
+- full screen, and single windows at 100%, 150% and 200% scaling, on two
+  screens with different scales, and hanging off the edge of the screen:
+  every pixel of the result belonged to the window, and none of it was
+  cut off
+- region select: `slurp` ran for real and a simulated mouse drag picked
+  the region, at 100% and 150%
+- the clipboard and Spectacle's own settings are left as they were (run
+  directly with the user's settings, Spectacle changes both)
+- 30 captures in a row all succeeded
+- a missing Spectacle, or a failed capture, gives an error that says why
+
+Not checked: a real Plasma desktop session, and any Spectacle or Plasma
+older than 6.8. KDE's source says Spectacle is approved to capture on
+those, but that was not run. One capture early in testing returned no
+picture; it could not be reproduced and the cause is unknown.
+
+Two real gaps, found by testing, not assumed from "KWin isn't
 wlroots-based":
 
-- **`screenshot()` doesn't work on KDE at all.** Found after `v0.5.0`
-  shipped: `grim` 1.5.0 run against a headless KWin 6.8.4 session exits 1
-  with "compositor doesn't support the screen capture protocol", both for
-  the full screen and with `-g` (what `screenshot(window=...)` uses).
-  KDE needs a different capture mechanism, which isn't built yet.
 - **KWin does not implement `zwlr_virtual_pointer_v1` or
   `zwp_virtual_keyboard_v1` at all** -- confirmed live by running this
   project's own `_wayland_input.py`/`_wayland_keyboard.py` directly
@@ -297,8 +321,8 @@ mouse/keyboard are also checked against real windows, but cursor
 *positioning* specifically (`move_mouse()`) isn't calibrated there and
 confirmed not to land reliably, unlike on Hyprland -- see "Sway support"
 above. If you're on Linux/KDE, window management is checked against
-real windows and cursor *reading* works, but screenshots don't work at
-all, and neither mouse clicking/
+real windows, cursor *reading* works, and screenshots work through
+Spectacle (checked on a headless KWin only), but neither mouse clicking/
 dragging/scrolling nor keyboard typing are root-free (KWin doesn't
 implement the Wayland protocols either needs), so both always use
 `ydotool`, and cursor *positioning* specifically is unverified end-to-end

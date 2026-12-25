@@ -28,7 +28,7 @@ distinguishes an XWayland window from a native one -- KWin's scripting API
 does not expose this as a plain boolean property the way Sway's "shell"
 tree field does, so toString() is the only way found to get it.
 
-Two real, confirmed gaps, found by testing, not assumed from "KWin isn't
+Three real, confirmed gaps, found by testing, not assumed from "KWin isn't
 wlroots-based so it might not have wlroots' extensions":
 
 - **KWin does not implement zwlr_virtual_pointer_v1 or
@@ -68,15 +68,28 @@ wlroots-based so it might not have wlroots' extensions":
   property of the test sandbox, not of the technique -- but the full
   calibrated round-trip is accordingly unverified, not confirmed, unlike
   everything else in this module. See STATUS.md.
+- **`grim` cannot capture KWin at all** -- confirmed live, it exits with
+  "compositor doesn't support the screen capture protocol", because KWin
+  implements neither of the capture protocols grim speaks. KWin's own
+  capture interface (org.kde.KWin.ScreenShot2 on D-Bus) only answers
+  programs KDE has approved on Plasma 6.0 to 6.7, and getting a Python
+  interpreter approved would hand every Python script on the machine the
+  same right. So screenshot() below runs Spectacle, KDE's own screenshot
+  tool, which KDE approves itself (read in its source for Plasma 6.0 to
+  6.7; run here on 6.8.4 only).
 """
 
 import json
+import math
 import os
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
 import uuid
+import zlib
 from pathlib import Path
 
 _QDBUS = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or shutil.which("qdbus")
@@ -89,8 +102,10 @@ _QDBUS = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or shutil.which("qd
 # the version-matched one when both happen to be present.
 
 
-def _run(cmd: list[str], timeout: int | None = 10) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=timeout)
+def _run(
+    cmd: list[str], timeout: int | None = 10, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=timeout, env=env)
 
 
 def _require_ok(result: subprocess.CompletedProcess, action: str) -> None:
@@ -223,6 +238,96 @@ def _run_script(js_body: str, timeout: float = 5.0) -> str:
         return payload
     finally:
         path.unlink(missing_ok=True)
+
+
+# "x,y WIDTHxHEIGHT", the format slurp prints and grim takes. Each number is
+# left to float() to read: KWin reports fractional window geometry on scaled
+# screens, and Python writes a very small float as e.g. 1e-14.
+_GEOMETRY = re.compile(r"(\S+),(\S+) (\S+)x(\S+)")
+
+
+def screenshot(geometry: str | None = None) -> bytes:
+    """Capture all screens as one PNG, or only `geometry` if given, using
+    Spectacle (see this module's docstring for why not grim).
+
+    Two things about how Spectacle is run:
+
+    - It gets a throwaway config directory. With the user's own one,
+      confirmed live, every capture would overwrite Spectacle's "last saved
+      to" setting, and would also replace the clipboard for anyone who has
+      Spectacle set to copy the file location after saving.
+    - A failed capture in its background mode only logs a warning and still
+      exits 0 (from its source), so success is judged by whether it actually
+      saved a picture. Qt would send that warning to the journal when there
+      is no terminal, hence QT_FORCE_STDERR_LOGGING, to be able to report it.
+
+    Cropping starts from a PPM rather than a PNG because PPM is raw pixels:
+    decoding a full-screen PNG in pure Python takes seconds, and an imaging
+    library would be a heavy dependency for this one job."""
+    spectacle = shutil.which("spectacle")
+    if spectacle is None:
+        raise RuntimeError(
+            "screenshots on KDE need Spectacle, KDE's own screenshot tool, which "
+            "isn't installed. The package is `spectacle` on Arch and Fedora, "
+            "`kde-spectacle` on Debian and Ubuntu."
+        )
+    with tempfile.TemporaryDirectory(prefix="claudehands-kde-") as tmp:
+        path = Path(tmp) / ("screen.png" if geometry is None else "screen.ppm")
+        result = _run(
+            [spectacle, "--new-instance", "--background", "--nonotify", "--fullscreen", "--output", str(path)],
+            timeout=30,
+            env={**os.environ, "XDG_CONFIG_HOME": tmp, "QT_FORCE_STDERR_LOGGING": "1"},
+        )
+        picture = path.read_bytes() if result.returncode == 0 and path.exists() else b""
+    if not picture:
+        reason = "\n".join(result.stderr.strip().splitlines()[-5:]) or "it gave no reason"
+        raise RuntimeError(f"Spectacle saved no picture (exit code {result.returncode}): {reason}")
+    if geometry is None:
+        return picture
+    desktop = json.loads(_run_script(
+        "var g = workspace.virtualScreenGeometry; emit(JSON.stringify([g.x, g.y, g.width, g.height]));"
+    ))
+    return _crop_to_png(picture, geometry, desktop)
+
+
+def _crop_to_png(ppm: bytes, geometry: str, desktop: list[float]) -> bytes:
+    """Cut `geometry` out of a PPM picture of the whole desktop.
+
+    `geometry` and `desktop` (x, y, width, height) are in KWin's logical
+    coordinates, while the picture is in physical pixels, so with display
+    scaling the two differ. Confirmed live that the ratio is the same across
+    the whole picture, even with screens at different scales (Spectacle
+    enlarges everything to the highest one), so it can be read off the
+    picture's own size.
+
+    Halves are rounded up, as KWin does when it places a window. Python's
+    own round() goes to the nearest even number instead, and confirmed live
+    at 150% scaling, that cuts off a row of the window."""
+    header = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", ppm)
+    area = _GEOMETRY.fullmatch(geometry)
+    if header is None or area is None:
+        raise RuntimeError(f"can't crop to {geometry!r}: unexpected picture format or area")
+    columns, rows = int(header[1]), int(header[2])
+    pixels = memoryview(ppm)[header.end():]
+    x, y, width, height = map(float, area.groups())
+    left, top, desktop_width, desktop_height = desktop
+    scale_x, scale_y = columns / desktop_width, rows / desktop_height
+    x1, x2 = (min(max(math.floor((v - left) * scale_x + 0.5), 0), columns) for v in (x, x + width))
+    y1, y2 = (min(max(math.floor((v - top) * scale_y + 0.5), 0), rows) for v in (y, y + height))
+    if x1 == x2 or y1 == y2:
+        raise RuntimeError(f"nothing to capture: {geometry!r} is entirely off screen")
+    # A PNG row is one filter byte (0: none) followed by its raw pixels.
+    lines = b"".join(b"\0" + pixels[(row * columns + x1) * 3:(row * columns + x2) * 3] for row in range(y1, y2))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", x2 - x1, y2 - y1, 8, 2, 0, 0, 0))  # 8-bit RGB
+        + chunk(b"IDAT", zlib.compress(lines))
+        + chunk(b"IEND", b"")
+    )
 
 
 _FIND_WINDOW_JS = """
