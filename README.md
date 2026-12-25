@@ -6,14 +6,14 @@
 [![PyPI](https://img.shields.io/pypi/v/claudehands)](https://pypi.org/project/claudehands/)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
-A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
-or Sway): verified**, and **Windows: experimental, untested on a real
-Windows machine**. Anthropic's own "computer use" feature is macOS-only
-and closed-source; this fills the same role elsewhere. See
+A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland,
+Sway, or KDE/KWin): verified**, and **Windows: experimental, untested on a
+real Windows machine**. Anthropic's own "computer use" feature is
+macOS-only and closed-source; this fills the same role elsewhere. See
 [STATUS.md](STATUS.md) for a plain breakdown of what's actually been
-verified vs. written-but-unproven vs. not built yet (Sway's own caveats,
-like unverified cursor positioning, are there too -- it's not identical
-to the Hyprland support).
+verified vs. written-but-unproven vs. not built yet (Sway's and KDE's own
+caveats, like unverified cursor positioning and KDE's lack of root-free
+input, are there too -- neither is identical to the Hyprland support).
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
   `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`. The
@@ -55,20 +55,25 @@ called out throughout this README.
   maximize *toggles* Hyprland's fullscreen dispatch (calling it twice
   un-maximizes, since there's no separate un-maximize dispatch); on Sway,
   minimize uses Sway's own native scratchpad instead, and maximize
-  (`fullscreen enable`) is idempotent, same as Windows; on Windows these
-  are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE` calls.
+  (`fullscreen enable`) is idempotent, same as Windows; on KDE, both are
+  KWin's own native `minimized` property and idempotent `setMaximize`
+  call; on Windows these are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE`
+  calls.
 - `move_window(address, x, y)` / `resize_window(address, width, height)`:
-  reposition/resize a window. On Linux (Hyprland or Sway) these only have
-  a visible effect on a *floating* window (see `toggle_floating` below);
-  this matches each compositor's own tiled/floating distinction, not a
-  limitation specific to this project.
-- `toggle_floating(address)`: tiled ↔ floating (Linux only; Windows
-  windows are always effectively floating, so there's nothing to toggle
-  there)
+  reposition/resize a window. On Hyprland and Sway these only have a
+  visible effect on a *floating* window (see `toggle_floating` below),
+  matching each compositor's own tiled/floating distinction. KDE has no
+  such distinction at all (every window is floating-by-default, like
+  Windows'); there, these only have a visible effect if the window itself
+  reports `moveable`/`resizeable` (e.g. a fixed-size dialog won't resize).
+- `toggle_floating(address)`: tiled ↔ floating (Hyprland and Sway only;
+  not offered on KDE, which has no such per-window state, or on Windows,
+  where windows are always effectively floating)
 - `switch_workspace(workspace)`: switch the active workspace; `workspace`
-  can be a number (`"3"`), a relative move (`"+1"`, `"-1"`), or (Hyprland
-  only) a special-workspace name (`"special:foo"`) (Linux only; Windows
-  has no equivalent exposed via `pywin32`)
+  can be a number (`"3"`), a relative move (`"+1"`, `"-1"`, Hyprland/Sway
+  only), a special-workspace name (`"special:foo"`, Hyprland only), or a
+  KDE virtual desktop's number or name (Linux only; Windows has no
+  equivalent exposed via `pywin32`)
 - `set_window_workspace(address, workspace)`: move a window to a
   workspace without following it there (Linux only)
 - `list_workspaces()`: list all workspaces as JSON (Linux only)
@@ -85,8 +90,9 @@ called out throughout this README.
 - `get_mouse_position()`: the cursor's current absolute coordinates, e.g.
   to verify a `move_mouse`/`drag` actually landed where requested. Not
   available on Sway: its IPC has no way to read the pointer's position
-  at all (unlike Hyprland), so this tool isn't registered there -- see
-  Known limitations.
+  at all (unlike Hyprland), so this tool isn't registered there. Works
+  on KDE too (KWin's `workspace.cursorPos` is readable) -- see Known
+  limitations.
 - `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`:
   mouse control; `clicks` (default 1) supports triple-click and beyond,
   `double` is kept as shorthand for `clicks=2`
@@ -269,15 +275,19 @@ this is the one platform with no confirmed working install yet.
 
 ## Known limitations
 
-- Linux: tested under Hyprland and (separately, less extensively) Sway.
-  Window management, root-free mouse click/drag/scroll, and root-free
-  keyboard input on Sway were all confirmed against a real nested Sway
-  session -- see STATUS.md's "Sway support" section for exactly what was
-  tested and two real surprises found there (tiled-window move/resize
-  behaving differently than Hyprland, and no way at all to read or set
-  the cursor's absolute position via Sway's IPC, unlike Hyprland's
-  `cursorpos`/`movecursor`). Other wlroots compositors beyond these two
-  haven't been tried; `grim`/`slurp` should work anywhere (standard
+- Linux: tested under Hyprland and (separately, less extensively) Sway
+  and KDE/KWin. Window management, root-free mouse click/drag/scroll, and
+  root-free keyboard input on Sway were all confirmed against a real
+  nested Sway session -- see STATUS.md's "Sway support" section for
+  exactly what was tested and two real surprises found there
+  (tiled-window move/resize behaving differently than Hyprland, and no
+  way at all to read or set the cursor's absolute position via Sway's
+  IPC, unlike Hyprland's `cursorpos`/`movecursor`). KDE's window
+  management was likewise confirmed against a real nested KWin session,
+  but KDE has no root-free mouse/keyboard path at all (see the bullet
+  below) -- see STATUS.md's "KDE support" section. Other wlroots
+  compositors beyond Hyprland/Sway, and non-KWin KDE setups, haven't
+  been tried; `grim`/`slurp` should work anywhere (standard
   `wlr-screencopy`/`wlr-layer-shell` protocols), and `ydotool` goes
   through `/dev/uinput` directly, so it's compositor- and
   X11-vs-Wayland-agnostic. An earlier version used `wtype` for keyboard
@@ -287,6 +297,19 @@ this is the one platform with no confirmed working install yet.
   0, but the receiving app got empty/wrong bytes instead of what was
   sent) while working fine on native Wayland clients. `ydotool` was
   verified correct against both.
+- Linux: KDE has no root-free mouse or keyboard path at all -- confirmed
+  live by running this project's own `_wayland_input.py`/
+  `_wayland_keyboard.py` directly against a real nested KWin session:
+  both immediately raise (KWin implements neither
+  `zwlr_virtual_pointer_v1` nor `zwp_virtual_keyboard_v1`). Every
+  click/drag/scroll/type call on KDE falls through to `ydotool`
+  automatically. `move_mouse()` there uses a self-calibrating `ydotool`
+  correction (like Hyprland's fallback), reading the real position back
+  via KWin's own `workspace.cursorPos`, but the full round-trip couldn't
+  be meaningfully exercised in the nested-session sandbox this was
+  developed in -- see STATUS.md's "KDE support" section. Treat cursor
+  *positioning* as unverified on KDE even though cursor *reading* and
+  window management are confirmed.
 - Linux: `scroll()` only sends a real wheel event if `wlrctl` is installed
   (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
   falls back to Page-Up/Page-Down keypresses. This won't do anything in an

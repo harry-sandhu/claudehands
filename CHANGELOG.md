@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- KDE support (`backends/_kde.py`): window management (list, focus,
+  close, move/resize checked against the window's own `moveable`/
+  `resizeable` constraints, minimize/restore via KWin's native
+  `minimized` property, maximize/restore via KWin's idempotent
+  `setMaximize`, virtual-desktop switching, moving a window to a desktop
+  without following) now works on KDE/KWin, dispatched from `linux.py`
+  based on detecting KWin as the active compositor (`_KDE_ACTIVE`).
+  KWin has no CLI IPC tool at all, so this goes through KWin's own
+  scripting API over D-Bus, with results read back out of the systemd
+  user journal -- confirmed live against a real nested KWin 6.8.4
+  session, not assumed; see `_kde.py`'s own docstring for the full
+  mechanism. `get_mouse_position()` also works on KDE (KWin's
+  `workspace.cursorPos` is readable, unlike Sway). Confirmed live that
+  KWin implements neither `zwlr_virtual_pointer_v1` nor
+  `zwp_virtual_keyboard_v1`, so mouse and keyboard input are not
+  root-free on KDE and fall through to the existing `ydotool` fallback
+  automatically. See STATUS.md's "KDE support" section for exactly what
+  was tested and what wasn't.
+
 ## [0.4.0] - 2026-12-25
 
 ### Added

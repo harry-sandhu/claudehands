@@ -1,8 +1,8 @@
 # Status
 
 Plain summary of what's actually proven to work, what's written but
-unproven, and what's not built at all. Updated as of `v0.3.1` plus the
-unreleased Sway work below (2026-12-25). See `CHANGELOG.md` for the
+unproven, and what's not built at all. Updated as of `v0.4.0` plus the
+unreleased KDE work below (2026-12-25). See `CHANGELOG.md` for the
 detailed history and `README.md`'s "Known limitations" for per-feature
 caveats.
 
@@ -166,6 +166,82 @@ Two real surprises found only by testing, not by reading docs:
   as a result -- treat Sway mouse *positioning* as unverified even though
   mouse *clicking/dragging/scrolling* themselves are confirmed working.
 
+## KDE support
+
+Added and live-tested against a real nested `kwin_wayland` 6.8.4 session.
+KWin has no CLI IPC tool at all (no `hyprctl`/`swaymsg` equivalent), so
+this goes through KWin's own scripting API instead: a small JavaScript
+snippet is loaded into KWin's own process over its
+`org.kde.kwin.Scripting` D-Bus interface and reports its result back by
+printing a marker-prefixed line that gets read out of the systemd user
+journal (`journalctl --user _PID=<kwin's own pid>`) -- confirmed live,
+with no environment overrides of any kind, that this actually works and
+leaves no persistent trace (`~/.config/kwinrc` byte-for-byte identical
+before/after a load+unload cycle). See `_kde.py`'s own docstring for the
+full mechanism and the three distinct KWin-scripting-engine bugs found
+and fixed while building it.
+
+Confirmed working the same way as the Hyprland/Sway rigor above (a real
+app, a real on-screen result checked, not just "no exception"):
+
+- Window management: list, focus, close, move/resize (checked against
+  the window's own `moveable`/`resizeable` constraints, not a tiled/
+  floating distinction -- KWin has no such per-window state at all),
+  minimize/restore (via KWin's own native `minimized` boolean, a first-
+  class property, not a repurposed mechanism), maximize/restore
+  (`setMaximize` is idempotent, like Sway's fullscreen enable/disable and
+  unlike Hyprland's toggle-only dispatch -- confirmed live, calling it
+  twice stays maximized), virtual-desktop switching, moving a window to a
+  desktop without following it there.
+- `client_info()`/`list_windows()`/`active_window()`: confirmed live
+  against a real `zenity` and a real `xterm`, including correctly
+  distinguishing XWayland from native Wayland via a window object's own
+  `toString()` (`"KWin::X11Window(...)"` vs `"KWin::XdgToplevelWindow(...)"`)
+  -- KWin's scripting API has no plain boolean property for this, unlike
+  Sway's `shell` tree field.
+- `get_mouse_position()`: works on KDE. `workspace.cursorPos` is readable
+  (confirmed live), unlike Sway, which has no cursor query at all.
+
+Two real gaps, found by testing, not assumed from "KWin isn't
+wlroots-based":
+
+- **KWin does not implement `zwlr_virtual_pointer_v1` or
+  `zwp_virtual_keyboard_v1` at all** -- confirmed live by running this
+  project's own `_wayland_input.py`/`_wayland_keyboard.py` directly
+  against a real nested KWin session: both immediately raise
+  `ProtocolUnavailable`. So mouse click/drag/scroll and keyboard typing
+  are **not** root-free on KDE at all; every one of those calls falls
+  through to the existing `ydotool` fallback already in `linux.py`, with
+  no code changes needed for this to work correctly. KWin does separately
+  expose `/org/kde/KWin/EIS/RemoteDesktop`, the portal-standard
+  libei-based remote-input mechanism, as a real, different root-free path
+  -- not implemented here (a new wire protocol, out of scope for this
+  pass).
+- **`workspace.cursorPos` is read-only** -- confirmed live, assigning to
+  it raises a script error. So, like Sway, there's no way to *set* the
+  cursor's absolute position via KWin's own API; `move_mouse()` instead
+  uses the same self-calibrating-ydotool technique Hyprland's own
+  fallback uses, reading the real position back through `cursorPos`
+  instead of `hyprctl cursorpos`. The full round-trip (send a calibration
+  move, read the position back, confirm it matches) could **not** be
+  meaningfully exercised in the nested-KWin-inside-Hyprland sandbox this
+  was developed in: `ydotool` injects at the real kernel evdev level,
+  which moved the *host* Hyprland session's cursor, not the nested KWin's
+  internal one, since the nested window didn't have real pointer focus on
+  the host desktop at the time this was tried. On a real (non-nested) KDE
+  Plasma session, KWin IS the one compositor directly receiving
+  `ydotool`'s injected events, so this is a property of the test sandbox,
+  not of the technique -- but treat KDE cursor *positioning* specifically
+  as unverified, even though cursor *reading* and everything else in this
+  section are confirmed.
+
+One more honest caveat: KDE/KWin detection (`_KDE_ACTIVE`, checking
+`XDG_CURRENT_DESKTOP`) was exercised only against a bare `kwin_wayland`
+binary launched directly for testing, not against a full Plasma session
+started the normal way through `plasma-workspace`'s own session scripts
+-- those scripts are what actually set that environment variable on a
+real desktop, and that specific step hasn't been confirmed end-to-end.
+
 ## Written, not yet verified
 
 - **The entire Windows backend** (`pyautogui` + `pywin32` + `uiautomation`
@@ -215,5 +291,11 @@ real windows. If you're on Linux/Sway, window management and root-free
 mouse/keyboard are also checked against real windows, but cursor
 *positioning* specifically (`move_mouse()`) isn't calibrated there and
 confirmed not to land reliably, unlike on Hyprland -- see "Sway support"
-above. If you're on Windows, you'd be the first person to actually run
-it, which is useful information either way, so please report back.
+above. If you're on Linux/KDE, window management is checked against
+real windows, cursor *reading* works, but neither mouse clicking/
+dragging/scrolling nor keyboard typing are root-free (KWin doesn't
+implement the Wayland protocols either needs), so both always use
+`ydotool`, and cursor *positioning* specifically is unverified end-to-end
+-- see "KDE support" above. If you're on Windows, you'd be the first
+person to actually run it, which is useful information either way, so
+please report back.

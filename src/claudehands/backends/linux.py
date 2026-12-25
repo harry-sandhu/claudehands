@@ -1,11 +1,16 @@
-"""Linux/Wayland backend: grim/slurp, ydotool, wl-clipboard, plus either
-hyprctl (Hyprland) or swaymsg (Sway) for window/workspace/cursor management,
-whichever compositor is actually running -- detected once via _SWAY_ACTIVE
-below and dispatched out to _sway.py for the Sway-specific pieces, with
-every call to a Sway-specific function clearly marked `if _SWAY_ACTIVE:`.
-Hyprland is the far more thoroughly tested target (this project's original
-one); Sway support was added and live-verified against a real nested Sway
-session afterward -- see STATUS.md for exactly what was confirmed on each.
+"""Linux/Wayland backend: grim/slurp, ydotool, wl-clipboard, plus hyprctl
+(Hyprland), swaymsg (Sway), or KWin's own scripting D-Bus interface (KDE)
+for window/workspace/cursor management, whichever compositor is actually
+running -- detected once via _SWAY_ACTIVE/_KDE_ACTIVE below and dispatched
+out to _sway.py/_kde.py for the compositor-specific pieces, with every call
+to one clearly marked `if _SWAY_ACTIVE:`/`if _KDE_ACTIVE:`. Hyprland is the
+far more thoroughly tested target (this project's original one); Sway and
+KDE support were each added and live-verified against a real nested session
+afterward -- see STATUS.md for exactly what was confirmed on each, which
+differs more between Hyprland/Sway and KDE than between Hyprland and Sway
+(KWin is not wlroots-based, so several things that carried over unchanged
+from Hyprland to Sway do not carry over to KDE at all -- see _kde.py's
+module docstring).
 
 Keyboard input (type_text, press_combo, key_down, key_up) prefers a
 root-free path -- _wayland_keyboard.py's direct zwp_virtual_keyboard_v1
@@ -73,7 +78,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import _sway, _wayland_input, _wayland_keyboard
+from . import _kde, _sway, _wayland_input, _wayland_keyboard
 from ._common import waypoints
 
 # Sway is detected, not assumed, by $SWAYSOCK being set -- swaymsg/sway
@@ -81,14 +86,31 @@ from ._common import waypoints
 # live). $HYPRLAND_INSTANCE_SIGNATURE is checked first and wins if somehow
 # both are set (shouldn't happen in practice), since Hyprland is this
 # project's original, far-more-tested target and every function below has
-# always defaulted to it. Computed once at import time: a compositor
-# doesn't change mid-process.
+# always defaulted to it. KDE is detected via the standard, documented
+# $XDG_CURRENT_DESKTOP env var containing "KDE" -- unlike Sway's/Hyprland's
+# own markers, this specific check could only be confirmed against the bare
+# kwin_wayland compositor in this project's own nested test sandbox (no
+# plasma-workspace session startup scripts were installed/tested there to
+# confirm this exact env var is what a *full* real Plasma login session
+# itself sets), though it is KDE's own long-documented convention. All of
+# this is computed once at import time: a compositor doesn't change
+# mid-process.
 _SWAY_ACTIVE = bool(os.environ.get("SWAYSOCK")) and not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+_KDE_ACTIVE = (
+    "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    and not _SWAY_ACTIVE
+    and not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+)
 
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = True
 SUPPORTS_WORKSPACES = True
-SUPPORTS_FLOATING = True
+# KWin has no per-window tiled/floating distinction at all (confirmed live
+# -- its windows are floating-by-default like Windows', with a separate,
+# unrelated Plasma 6 "tiling zones" feature out of scope here), unlike
+# Hyprland/Sway which both have a real toggle for this -- so there's
+# nothing for toggle_floating() to do on KDE, and it isn't offered there.
+SUPPORTS_FLOATING = not _KDE_ACTIVE
 SUPPORTS_ACCESSIBILITY = True
 # Sway's IPC has no way to read the pointer's current absolute position at
 # all (confirmed by checking its complete message-type list against a real
@@ -96,7 +118,14 @@ SUPPORTS_ACCESSIBILITY = True
 # `hyprctl cursorpos` extension -- so get_mouse_position() can't be offered
 # there. move_mouse() itself still works on Sway (an uncalibrated ydotool
 # absolute move), just without Hyprland's self-calibration, since that also
-# depends on reading the cursor back.
+# depends on reading the cursor back. KDE sits in between: its
+# `workspace.cursorPos` is read-only too (confirmed live, assigning to it
+# raises a script error), but -- unlike Sway -- it CAN be read, confirmed
+# live, so get_mouse_position() works there and move_mouse() gets the same
+# self-calibrated-ydotool treatment Hyprland's own fallback uses, just
+# reading the position back via _kde.cursor_pos() instead of `hyprctl
+# cursorpos`. See _kde.py's module docstring for what's confirmed vs. not
+# about the calibration round-trip specifically.
 SUPPORTS_CURSOR_QUERY = not _SWAY_ACTIVE
 
 _CLICK_CODES = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
@@ -214,11 +243,14 @@ def _dispatch(mainline_args: list[str], lua_call: str, action: str) -> str:
 def _client_info(address: str) -> dict:
     """Look up a single window's current state by address -- used wherever
     a window's *live* state (geometry, workspace, fullscreen flag) needs to
-    be read rather than assumed. Dispatches to _sway.py's own lookup, which
-    returns the same JSON key vocabulary as hyprctl's below, when Sway is
-    the active compositor (see _SWAY_ACTIVE)."""
+    be read rather than assumed. Dispatches to _sway.py's/_kde.py's own
+    lookup, each of which returns the same JSON key vocabulary as
+    hyprctl's below, when Sway/KDE is the active compositor (see
+    _SWAY_ACTIVE/_KDE_ACTIVE)."""
     if _SWAY_ACTIVE:
         return _sway.client_info(address)
+    if _KDE_ACTIVE:
+        return _kde.client_info(address)
     clients = json.loads(_run(["hyprctl", "clients", "-j"]).stdout)
     match = next((c for c in clients if c["address"] == address), None)
     if match is None:
@@ -256,6 +288,8 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
 def list_windows() -> str:
     if _SWAY_ACTIVE:
         return _sway.list_windows()
+    if _KDE_ACTIVE:
+        return _kde.list_windows()
     result = _run(["hyprctl", "clients", "-j"])
     _require_ok(result, "hyprctl clients")
     return result.stdout
@@ -264,6 +298,8 @@ def list_windows() -> str:
 def active_window() -> str:
     if _SWAY_ACTIVE:
         return _sway.active_window()
+    if _KDE_ACTIVE:
+        return _kde.active_window()
     result = _run(["hyprctl", "activewindow", "-j"])
     _require_ok(result, "hyprctl activewindow")
     return result.stdout
@@ -272,6 +308,8 @@ def active_window() -> str:
 def focus_window(address: str) -> str:
     if _SWAY_ACTIVE:
         return _sway.focus_window(address)
+    if _KDE_ACTIVE:
+        return _kde.focus_window(address)
     return _dispatch(
         ["focuswindow", f"address:{address}"],
         f"hl.dsp.focus({{window={_lua_str('address:' + address)}}})",
@@ -284,9 +322,14 @@ def switch_workspace(workspace: str) -> str:
     relative move ("+1", "-1"), or a special-workspace name
     ("special:foo") on Hyprland; on Sway, a number or name (Sway has no
     "special workspace" concept -- see minimize_window()/restore_window()
-    below for Sway's own native equivalent)."""
+    below for Sway's own native equivalent); on KDE, a desktop's own
+    number or name, matched against workspace.desktops (KDE's own
+    "virtual desktop" concept, distinct from Sway's scratchpad or
+    Hyprland's special workspaces -- see _kde.py)."""
     if _SWAY_ACTIVE:
         return _sway.switch_workspace(workspace)
+    if _KDE_ACTIVE:
+        return _kde.switch_workspace(workspace)
     lua_value = workspace if workspace.isdigit() else _lua_str(workspace)
     return _dispatch(
         ["workspace", workspace],
@@ -300,9 +343,15 @@ def set_window_workspace(address: str, workspace: str) -> str:
     Hyprland, use this to "minimize" (move to a special workspace, e.g.
     "special:minimized") and to restore it (move back to a normal
     workspace number) -- on Sway, minimize_window()/restore_window() use
-    Sway's own native scratchpad instead, not this function."""
+    Sway's own native scratchpad instead, not this function; on KDE,
+    minimize_window()/restore_window() use KWin's own native `minimized`
+    property instead, also not this function -- this one still works on
+    KDE for moving a window to a different virtual desktop without
+    switching to it (confirmed live independent of workspace.currentDesktop)."""
     if _SWAY_ACTIVE:
         return _sway.set_window_workspace(address, workspace)
+    if _KDE_ACTIVE:
+        return _kde.set_window_workspace(address, workspace)
     _check_dispatch_arg(workspace, "workspace")
     _check_dispatch_arg(address, "address")
     lua_value = workspace if workspace.isdigit() else _lua_str(workspace)
@@ -315,7 +364,20 @@ def set_window_workspace(address: str, workspace: str) -> str:
 
 def toggle_floating(address: str) -> str:
     """Toggle a window between tiled and floating. move_window/resize_window
-    only have a visible effect while a window is floating."""
+    only have a visible effect while a window is floating.
+
+    Not available on KDE: KWin has no per-window tiled/floating state at
+    all (confirmed live -- windows are floating-by-default, like Windows',
+    with a separate, unrelated Plasma 6 tiling-zones feature out of scope
+    here). server.py's SUPPORTS_FLOATING check should keep this from ever
+    being registered as a tool on KDE in the first place; this is the
+    direct-call safety net, matching get_mouse_position()'s equivalent for
+    Sway above."""
+    if _KDE_ACTIVE:
+        raise RuntimeError(
+            "toggle_floating() is unsupported on KDE: KWin has no per-window "
+            "tiled/floating state to toggle, unlike Hyprland/Sway."
+        )
     if _SWAY_ACTIVE:
         return _sway.toggle_floating(address)
     return _dispatch(
@@ -334,6 +396,8 @@ _TILED_NO_EFFECT_NOTE = (
 def move_window(address: str, x: int, y: int) -> str:
     if _SWAY_ACTIVE:
         return _sway.move_window(address, x, y)
+    if _KDE_ACTIVE:
+        return _kde.move_window(address, x, y)
     _check_dispatch_arg(address, "address")
     is_floating = _client_info(address).get("floating", True)
     result = _dispatch(
@@ -347,6 +411,8 @@ def move_window(address: str, x: int, y: int) -> str:
 def resize_window(address: str, width: int, height: int) -> str:
     if _SWAY_ACTIVE:
         return _sway.resize_window(address, width, height)
+    if _KDE_ACTIVE:
+        return _kde.resize_window(address, width, height)
     _check_dispatch_arg(address, "address")
     is_floating = _client_info(address).get("floating", True)
     result = _dispatch(
@@ -360,6 +426,8 @@ def resize_window(address: str, width: int, height: int) -> str:
 def close_window(address: str) -> str:
     if _SWAY_ACTIVE:
         return _sway.close_window(address)
+    if _KDE_ACTIVE:
+        return _kde.close_window(address)
     return _dispatch(
         ["closewindow", f"address:{address}"],
         f"hl.dsp.window.close({{window={_lua_str('address:' + address)}}})",
@@ -370,6 +438,8 @@ def close_window(address: str) -> str:
 def list_workspaces() -> str:
     if _SWAY_ACTIVE:
         return _sway.list_workspaces()
+    if _KDE_ACTIVE:
+        return _kde.list_workspaces()
     result = _run(["hyprctl", "workspaces", "-j"])
     _require_ok(result, "hyprctl workspaces")
     return result.stdout
@@ -379,10 +449,14 @@ def minimize_window(address: str) -> str:
     """Move a window out of sight. On Hyprland (no native minimize concept)
     this is the standard special-workspace workaround; on Sway, this uses
     Sway's own native scratchpad instead, confirmed live to be a purpose-
-    built primitive for exactly this rather than a repurposed workaround.
+    built primitive for exactly this rather than a repurposed workaround;
+    on KDE, KWin's own native `minimized` boolean property, also confirmed
+    live to be a first-class state there, not a repurposed mechanism.
     Use restore_window() to bring it back either way."""
     if _SWAY_ACTIVE:
         return _sway.minimize_window(address)
+    if _KDE_ACTIVE:
+        return _kde.minimize_window(address)
     return set_window_workspace(address, "special:minimized")
 
 
@@ -399,6 +473,8 @@ def restore_window(address: str) -> str:
     whatever state the window is in."""
     if _SWAY_ACTIVE:
         return _sway.restore_window(address)
+    if _KDE_ACTIVE:
+        return _kde.restore_window(address)
     client = _client_info(address)
     result = "ok"
     if client.get("workspace", {}).get("type") == "special":
@@ -425,13 +501,16 @@ def maximize_window(address: str) -> str:
     it twice un-maximizes. Call restore_window() (which checks the
     window's real fullscreen state rather than assuming) or this function
     again to undo, not a second maximize_window() expecting it to stay
-    maximized. Sway's own `fullscreen enable` (used instead of this when
-    _SWAY_ACTIVE) does not have this quirk -- confirmed live, calling it
-    twice in a row stays fullscreen rather than toggling back off, so it
-    matches Windows' idempotent semantics directly.
+    maximized. Sway's own `fullscreen enable` and KDE's own `setMaximize`
+    (used instead of this when _SWAY_ACTIVE/_KDE_ACTIVE) do not have this
+    quirk -- confirmed live on both, calling either twice in a row stays
+    maximized rather than toggling back off, so each matches Windows'
+    idempotent semantics directly.
     """
     if _SWAY_ACTIVE:
         return _sway.maximize_window(address)
+    if _KDE_ACTIVE:
+        return _kde.maximize_window(address)
     focus_window(address)
     return _dispatch(
         ["fullscreen", "1"],
@@ -532,6 +611,11 @@ def get_mouse_position() -> tuple[int, int]:
             "way to read the pointer's current position, unlike "
             "Hyprland's own `hyprctl cursorpos` extension."
         )
+    if _KDE_ACTIVE:
+        # KDE sits in between Hyprland and Sway here: KWin's own
+        # `workspace.cursorPos` IS readable (confirmed live), unlike
+        # Sway's complete lack of one -- see _kde.py's module docstring.
+        return _kde.cursor_pos()
     return _cursorpos()
 
 
@@ -569,6 +653,9 @@ def move_mouse(x: int, y: int) -> None:
     """
     if _SWAY_ACTIVE:
         _sway.move_mouse_uncalibrated(x, y)
+        return
+    if _KDE_ACTIVE:
+        _kde.move_mouse(x, y)
         return
     try:
         _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.movecursor({{x={x}, y={y}}})", "hyprctl movecursor")
@@ -667,6 +754,8 @@ def _focused_window_is_xwayland() -> bool:
     too, same as Hyprland) would never actually get used there."""
     if _SWAY_ACTIVE:
         return _sway.focused_window_is_xwayland()
+    if _KDE_ACTIVE:
+        return _kde.focused_window_is_xwayland()
     try:
         result = _run(["hyprctl", "activewindow", "-j"])
         if result.returncode != 0:
