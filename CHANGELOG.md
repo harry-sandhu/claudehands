@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 - KDE support (`backends/_kde.py`): window management (list, focus,
   close, move/resize checked against the window's own `moveable`/
