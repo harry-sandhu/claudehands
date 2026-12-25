@@ -79,17 +79,16 @@ wlroots-based so it might not have wlroots' extensions":
   6.7; run here on 6.8.4 only).
 """
 
+import io
 import json
 import math
 import os
 import re
 import shutil
-import struct
 import subprocess
 import tempfile
 import time
 import uuid
-import zlib
 from pathlib import Path
 
 _QDBUS = shutil.which("qdbus6") or shutil.which("qdbus-qt6") or shutil.which("qdbus")
@@ -248,7 +247,8 @@ _GEOMETRY = re.compile(r"(\S+),(\S+) (\S+)x(\S+)")
 
 def screenshot(geometry: str | None = None) -> bytes:
     """Capture all screens as one PNG, or only `geometry` if given, using
-    Spectacle (see this module's docstring for why not grim).
+    Spectacle (see this module's docstring for why not grim). The picture has
+    one pixel per KWin coordinate, whatever the display scaling.
 
     Two things about how Spectacle is run:
 
@@ -259,11 +259,7 @@ def screenshot(geometry: str | None = None) -> bytes:
     - A failed capture in its background mode only logs a warning and still
       exits 0 (from its source), so success is judged by whether it actually
       saved a picture. Qt would send that warning to the journal when there
-      is no terminal, hence QT_FORCE_STDERR_LOGGING, to be able to report it.
-
-    Cropping starts from a PPM rather than a PNG because PPM is raw pixels:
-    decoding a full-screen PNG in pure Python takes seconds, and an imaging
-    library would be a heavy dependency for this one job."""
+      is no terminal, hence QT_FORCE_STDERR_LOGGING, to be able to report it."""
     spectacle = shutil.which("spectacle")
     if spectacle is None:
         raise RuntimeError(
@@ -272,7 +268,7 @@ def screenshot(geometry: str | None = None) -> bytes:
             "`kde-spectacle` on Debian and Ubuntu."
         )
     with tempfile.TemporaryDirectory(prefix="claudehands-kde-") as tmp:
-        path = Path(tmp) / ("screen.png" if geometry is None else "screen.ppm")
+        path = Path(tmp) / "screen.png"
         result = _run(
             [spectacle, "--new-instance", "--background", "--nonotify", "--fullscreen", "--output", str(path)],
             timeout=30,
@@ -282,52 +278,51 @@ def screenshot(geometry: str | None = None) -> bytes:
     if not picture:
         reason = "\n".join(result.stderr.strip().splitlines()[-5:]) or "it gave no reason"
         raise RuntimeError(f"Spectacle saved no picture (exit code {result.returncode}): {reason}")
-    if geometry is None:
-        return picture
     desktop = json.loads(_run_script(
         "var g = workspace.virtualScreenGeometry; emit(JSON.stringify([g.x, g.y, g.width, g.height]));"
     ))
-    return _crop_to_png(picture, geometry, desktop)
+    return _to_logical(picture, desktop, geometry)
 
 
-def _crop_to_png(ppm: bytes, geometry: str, desktop: list[float]) -> bytes:
-    """Cut `geometry` out of a PPM picture of the whole desktop.
+def _round(value: float) -> int:
+    """Halves go up, as KWin does when it places a window. Python's own
+    round() goes to the nearest even number instead, and confirmed live at
+    150% scaling, that cuts off a row of the window."""
+    return math.floor(value + 0.5)
+
+
+def _to_logical(png: bytes, desktop: list[float], geometry: str | None) -> bytes:
+    """Cut `geometry` (or everything) out of a picture of the whole desktop,
+    at one pixel per logical coordinate.
 
     `geometry` and `desktop` (x, y, width, height) are in KWin's logical
-    coordinates, while the picture is in physical pixels, so with display
-    scaling the two differ. Confirmed live that the ratio is the same across
-    the whole picture, even with screens at different scales (Spectacle
-    enlarges everything to the highest one), so it can be read off the
-    picture's own size.
+    coordinates, while Spectacle's picture is in physical pixels. Confirmed
+    live that the ratio is the same across the whole picture, even with
+    screens at different scales (Spectacle enlarges everything to the highest
+    one), so it can be read off the picture's own size."""
+    from PIL import Image  # only KDE needs it, so only KDE pays for loading it
 
-    Halves are rounded up, as KWin does when it places a window. Python's
-    own round() goes to the nearest even number instead, and confirmed live
-    at 150% scaling, that cuts off a row of the window."""
-    header = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", ppm)
-    area = _GEOMETRY.fullmatch(geometry)
-    if header is None or area is None:
-        raise RuntimeError(f"can't crop to {geometry!r}: unexpected picture format or area")
-    columns, rows = int(header[1]), int(header[2])
-    pixels = memoryview(ppm)[header.end():]
-    x, y, width, height = map(float, area.groups())
-    left, top, desktop_width, desktop_height = desktop
-    scale_x, scale_y = columns / desktop_width, rows / desktop_height
-    x1, x2 = (min(max(math.floor((v - left) * scale_x + 0.5), 0), columns) for v in (x, x + width))
-    y1, y2 = (min(max(math.floor((v - top) * scale_y + 0.5), 0), rows) for v in (y, y + height))
-    if x1 == x2 or y1 == y2:
+    left, top, width, height = desktop
+    x1, y1, x2, y2 = 0.0, 0.0, float(width), float(height)
+    if geometry is not None:
+        area = _GEOMETRY.fullmatch(geometry)
+        if area is None:
+            raise RuntimeError(f"can't crop to {geometry!r}: unexpected format")
+        x, y, w, h = map(float, area.groups())
+        x1, x2 = (min(max(v - left, 0), width) for v in (x, x + w))
+        y1, y2 = (min(max(v - top, 0), height) for v in (y, y + h))
+    picture = Image.open(io.BytesIO(png))
+    scale_x, scale_y = picture.width / width, picture.height / height
+    box = (_round(x1 * scale_x), _round(y1 * scale_y), _round(x2 * scale_x), _round(y2 * scale_y))
+    if box[0] == box[2] or box[1] == box[3]:
         raise RuntimeError(f"nothing to capture: {geometry!r} is entirely off screen")
-    # A PNG row is one filter byte (0: none) followed by its raw pixels.
-    lines = b"".join(b"\0" + pixels[(row * columns + x1) * 3:(row * columns + x2) * 3] for row in range(y1, y2))
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", x2 - x1, y2 - y1, 8, 2, 0, 0, 0))  # 8-bit RGB
-        + chunk(b"IDAT", zlib.compress(lines))
-        + chunk(b"IEND", b"")
-    )
+    part = picture.crop(box)
+    size = (max(_round(x2 - x1), 1), max(_round(y2 - y1), 1))
+    if part.size != size:
+        part = part.resize(size, Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    part.save(out, format="PNG")
+    return out.getvalue()
 
 
 _FIND_WINDOW_JS = """

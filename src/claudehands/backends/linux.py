@@ -262,7 +262,12 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
     """Capture the screen. `window`, if given, captures just that window's
     geometry (see _client_info()) instead of the whole output -- takes
     precedence over `region` if both are passed. KDE needs its own capture
-    tool, see _kde.screenshot()."""
+    tool, see _kde.screenshot().
+
+    The picture has one pixel per logical coordinate, the unit move_mouse()
+    and window geometry use. Left to itself, grim renders at the highest
+    output scale, so on a scaled display a click aimed from the picture
+    landed somewhere else; `-s 1` turns that off."""
     geometry = None
     if window is not None:
         match = _client_info(window)
@@ -282,7 +287,7 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
         path = Path(f.name)
     try:
         area = [] if geometry is None else ["-g", geometry]
-        _require_ok(_run(["grim", *area, str(path)]), "grim screenshot")
+        _require_ok(_run(["grim", "-s", "1", *area, str(path)]), "grim screenshot")
         return path.read_bytes()
     finally:
         path.unlink(missing_ok=True)

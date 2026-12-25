@@ -762,7 +762,22 @@ def test_screenshot_window_uses_matching_client_geometry(monkeypatch):
     data = linux.screenshot(window="0xabc")
     assert data == b"\x89PNG\r\n"
     grim_call = next(c for c in calls if c[0] == "grim")
-    assert grim_call[1:3] == ["-g", "10,20 300x400"]
+    assert grim_call[1:5] == ["-s", "1", "-g", "10,20 300x400"]
+
+
+def test_screenshot_is_taken_in_logical_coordinates(monkeypatch):
+    # Without -s 1 grim renders at the highest output scale, and a click aimed
+    # from the picture lands somewhere else on a scaled display.
+    calls = []
+
+    def fake(cmd, timeout=10):
+        calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"x")
+        return _completed(cmd)
+
+    monkeypatch.setattr(linux, "_run", fake)
+    linux.screenshot()
+    assert calls[0][:-1] == ["grim", "-s", "1"]
 
 
 def test_screenshot_window_raises_for_unknown_address(monkeypatch):

@@ -16,13 +16,14 @@ confirmed live against a real nested KWin 6.8.4 session, not guessed from
 docs -- see STATUS.md.
 """
 
+import io
 import json
-import struct
+import math
 import subprocess
-import zlib
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from claudehands.backends import _kde
 
@@ -67,44 +68,39 @@ def test_active_window_returns_raw_result(monkeypatch):
 
 # -- screenshot ------------------------------------------------------------
 
-
-def _pixel(column, row):
-    """A colour that says which pixel it came from, so a crop that is off by
-    even one pixel, or swaps x and y, can't pass."""
-    return bytes([column, row, 77])
+_BLACK, _MAGENTA = (0, 0, 0), (255, 0, 255)
 
 
-def _ppm(columns, rows):
-    body = b"".join(_pixel(c, r) for r in range(rows) for c in range(columns))
-    return b"P6\n%d %d\n255\n" % (columns, rows) + body
+def _png(image):
+    out = io.BytesIO()
+    image.save(out, format="PNG")
+    return out.getvalue()
 
 
-def _decode_png(png):
-    """Rows of pixels from an unfiltered 8-bit RGB PNG, checking every
-    chunk's checksum on the way."""
-    assert png[:8] == b"\x89PNG\r\n\x1a\n"
-    chunks, at = {}, 8
-    while at < len(png):
-        (size,), kind = struct.unpack(">I", png[at:at + 4]), png[at + 4:at + 8]
-        data = png[at + 8:at + 8 + size]
-        assert struct.unpack(">I", png[at + 8 + size:at + 12 + size]) == (zlib.crc32(kind + data),)
-        chunks[kind], at = data, at + 12 + size
-    assert list(chunks) == [b"IHDR", b"IDAT", b"IEND"]
-    columns, rows, depth, colour, *rest = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
-    assert (depth, colour, rest) == (8, 2, [0, 0, 0])
-    raw, stride = zlib.decompress(chunks[b"IDAT"]), 1 + columns * 3
-    assert len(raw) == rows * stride
-    lines = [raw[r * stride:(r + 1) * stride] for r in range(rows)]
-    assert all(line[0] == 0 for line in lines)
-    return [[line[1 + c * 3:4 + c * 3] for c in range(columns)] for line in lines]
+def _open(png):
+    return Image.open(io.BytesIO(png)).convert("RGB")
 
 
-def _area(columns, rows):
-    """What _decode_png() should return for that range of _ppm()'s pixels."""
-    return [[_pixel(c, r) for c in columns] for r in rows]
+def _numbered(columns, rows):
+    """A picture where each pixel's colour says where it is, so a crop that is
+    off by even one pixel, or swaps x and y, can't pass."""
+    image = Image.new("RGB", (columns, rows))
+    image.putdata([(c, r, 77) for r in range(rows) for c in range(columns)])
+    return image
 
 
-def _fake_spectacle(monkeypatch, picture, returncode=0, stderr=""):
+def _desktop_with_window(scale, window, size=(80, 60)):
+    """What Spectacle saves of a `size` desktop at `scale`: black, with a
+    magenta window at `window` (x, y, width, height, in logical units)."""
+    x, y, w, h = window
+    image = Image.new("RGB", (round(size[0] * scale), round(size[1] * scale)), _BLACK)
+    box = (math.floor(x * scale + 0.5), math.floor(y * scale + 0.5),
+           math.floor((x + w) * scale + 0.5), math.floor((y + h) * scale + 0.5))
+    image.paste(_MAGENTA, box)
+    return _png(image)
+
+
+def _fake_spectacle(monkeypatch, picture, returncode=0, stderr="", desktop=(0, 0, 80, 60)):
     calls = []
 
     def fake(cmd, timeout=10, env=None):
@@ -116,24 +112,24 @@ def _fake_spectacle(monkeypatch, picture, returncode=0, stderr=""):
 
     monkeypatch.setattr(_kde.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(_kde, "_run", fake)
+    _recording_run_script(monkeypatch, return_value=json.dumps(list(desktop)))
     return calls
 
 
-def test_screenshot_full_screen_returns_spectacles_own_png(monkeypatch):
-    calls = _fake_spectacle(monkeypatch, b"\x89PNG whatever")
-    scripts = _recording_run_script(monkeypatch)
-    assert _kde.screenshot() == b"\x89PNG whatever"
+def test_screenshot_full_screen_runs_spectacle_in_the_background(monkeypatch):
+    calls = _fake_spectacle(monkeypatch, _png(_numbered(80, 60)))
+    result = _open(_kde.screenshot())
+    assert result.size == (80, 60)
+    assert result.tobytes() == _numbered(80, 60).tobytes()  # at 100% nothing is resampled
     assert calls[0]["cmd"][:-1] == [
         "/usr/bin/spectacle", "--new-instance", "--background", "--nonotify", "--fullscreen", "--output",
     ]
-    assert calls[0]["output"].suffix == ".png"
-    assert scripts == []  # nothing to crop, so no reason to ask KWin anything
 
 
 def test_screenshot_keeps_spectacle_away_from_the_users_own_config(monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", "/home/someone/.config")
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-7")
-    calls = _fake_spectacle(monkeypatch, b"x")
+    calls = _fake_spectacle(monkeypatch, _png(_numbered(80, 60)))
     _kde.screenshot()
     env, folder = calls[0]["env"], calls[0]["output"].parent
     assert env["XDG_CONFIG_HOME"] == str(folder)
@@ -143,43 +139,53 @@ def test_screenshot_keeps_spectacle_away_from_the_users_own_config(monkeypatch):
     assert not folder.exists()  # and nothing is left behind
 
 
-def test_screenshot_crops_to_the_given_area(monkeypatch):
-    calls = _fake_spectacle(monkeypatch, _ppm(20, 10))
-    _recording_run_script(monkeypatch, return_value="[0, 0, 20, 10]")
-    assert _decode_png(_kde.screenshot("3,2 5x4")) == _area(range(3, 8), range(2, 6))
-    assert calls[0]["output"].suffix == ".ppm"
+@pytest.mark.parametrize(
+    ("geometry", "desktop", "columns", "rows"),
+    [
+        ("3,2 5x4", (0, 0, 80, 60), range(3, 8), range(2, 6)),
+        # a float error from KWin that Python writes in scientific notation
+        ("-1.4210854715202004e-14,2 5x4", (0, 0, 80, 60), range(5), range(2, 6)),
+        # a desktop whose top left corner isn't 0,0
+        ("-7,-2 5x4", (-10, -4, 80, 60), range(3, 8), range(2, 6)),
+        # hanging off the top left, then the bottom right: only what's visible
+        ("-3,-2 5x4", (0, 0, 80, 60), range(2), range(2)),
+        ("77,58 50x50", (0, 0, 80, 60), range(77, 80), range(58, 60)),
+    ],
+)
+def test_screenshot_crops_to_the_exact_pixels(monkeypatch, geometry, desktop, columns, rows):
+    _fake_spectacle(monkeypatch, _png(_numbered(80, 60)), desktop=desktop)
+    result = _open(_kde.screenshot(geometry))
+    assert result.size == (len(columns), len(rows))
+    assert result.tobytes() == _numbered(80, 60).crop((columns.start, rows.start, columns.stop, rows.stop)).tobytes()
+
+
+@pytest.mark.parametrize("scale", [1.25, 1.5, 1.75, 2.0])
+def test_screenshot_of_a_scaled_display_is_in_logical_coordinates(monkeypatch, scale):
+    window = (20, 12, 30, 24)
+    _fake_spectacle(monkeypatch, _desktop_with_window(scale, window))
+    screen = _open(_kde.screenshot())
+    assert screen.size == (80, 60)  # one pixel per coordinate move_mouse() takes
+    assert screen.getpixel((35, 24)) == _MAGENTA  # the window is where its coordinates say
+    assert screen.getpixel((10, 24)) == _BLACK and screen.getpixel((35, 45)) == _BLACK
 
 
 @pytest.mark.parametrize(
-    ("picture", "desktop", "geometry", "columns", "rows"),
-    [
-        # 200%: the picture has twice as many pixels as KWin's own coordinates
-        ((40, 20), [0, 0, 20, 10], "3,2 5x4", range(6, 16), range(4, 12)),
-        # 150%, with the fractional geometry KWin reports there
-        ((30, 15), [0, 0, 20, 10], "2.0,2.0 6.666666666666667x4.0", range(3, 13), range(3, 9)),
-        # 150%, where every edge lands on half a pixel: KWin rounds those up
-        ((30, 15), [0, 0, 20, 10], "3,3 4x4", range(5, 11), range(5, 11)),
-        # a float error from KWin that Python writes in scientific notation
-        ((20, 10), [0, 0, 20, 10], "-1.4210854715202004e-14,2 5x4", range(5), range(2, 6)),
-        # a desktop whose top left corner isn't 0,0
-        ((20, 10), [-10, -4, 20, 10], "-7,-2 5x4", range(3, 8), range(2, 6)),
-        # hanging off the top left, then the bottom right: only what's visible
-        ((20, 10), [0, 0, 20, 10], "-3,-2 5x4", range(2), range(2)),
-        ((20, 10), [0, 0, 20, 10], "17,8 50x50", range(17, 20), range(8, 10)),
-        # the whole desktop
-        ((20, 10), [0, 0, 20, 10], "0,0 20x10", range(20), range(10)),
-    ],
+    ("scale", "geometry"),
+    [(1.0, "20,12 30x24"), (1.5, "20,12 30x24"), (2.0, "20,12 30x24"),
+     # the fractional geometry KWin reports at 150%, edges landing on half pixels
+     (1.5, "20.333333333333332,12.333333333333334 30.666666666666668x24.0")],
 )
-def test_screenshot_crop_handles_scaling_and_edges(monkeypatch, picture, desktop, geometry, columns, rows):
-    _fake_spectacle(monkeypatch, _ppm(*picture))
-    _recording_run_script(monkeypatch, return_value=json.dumps(desktop))
-    assert _decode_png(_kde.screenshot(geometry)) == _area(columns, rows)
+def test_screenshot_of_one_window_keeps_all_of_it_and_nothing_else(monkeypatch, scale, geometry):
+    x, y, w, h = (float(v) for v in geometry.replace(" ", ",").replace("x", ",").split(","))
+    _fake_spectacle(monkeypatch, _desktop_with_window(scale, (x, y, w, h)))
+    result = _open(_kde.screenshot(geometry))
+    assert result.size == (math.floor(w + 0.5), math.floor(h + 0.5))
+    assert result.getcolors() == [(result.width * result.height, _MAGENTA)]
 
 
-@pytest.mark.parametrize("geometry", ["20,0 5x5", "0,10 5x5", "-5,0 5x5", "0,-50 5x5", "3,3 0x0"])
+@pytest.mark.parametrize("geometry", ["80,0 5x5", "0,60 5x5", "-5,0 5x5", "0,-50 5x5", "3,3 0x0"])
 def test_screenshot_of_an_area_off_screen_says_so(monkeypatch, geometry):
-    _fake_spectacle(monkeypatch, _ppm(20, 10))
-    _recording_run_script(monkeypatch, return_value="[0, 0, 20, 10]")
+    _fake_spectacle(monkeypatch, _png(_numbered(80, 60)))
     with pytest.raises(RuntimeError, match="entirely off screen"):
         _kde.screenshot(geometry)
 
@@ -204,11 +210,10 @@ def test_screenshot_that_fails_without_a_word_still_says_so(monkeypatch):
         _kde.screenshot()
 
 
-def test_screenshot_rejects_a_picture_it_cannot_crop(monkeypatch):
-    _fake_spectacle(monkeypatch, b"\x89PNG not a ppm")
-    _recording_run_script(monkeypatch, return_value="[0, 0, 20, 10]")
-    with pytest.raises(RuntimeError, match="unexpected picture format"):
-        _kde.screenshot("0,0 5x5")
+def test_screenshot_rejects_a_geometry_it_cannot_read(monkeypatch):
+    _fake_spectacle(monkeypatch, _png(_numbered(80, 60)))
+    with pytest.raises(RuntimeError, match="unexpected format"):
+        _kde.screenshot("10x10 at the top")
 
 
 def test_screenshot_without_spectacle_says_what_to_install(monkeypatch):

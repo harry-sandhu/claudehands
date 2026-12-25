@@ -30,13 +30,9 @@ jobs:
         run: uv run pytest -v
 
   pytest-windows:
-    # Real pywin32/pyautogui get installed here (they're sys_platform ==
-    # 'win32' deps), so windows.py's imports and the pywin32/pyautogui
-    # call signatures tests monkeypatch are exercised against the real
-    # packages, not just the MagicMock stubs conftest.py substitutes on
-    # Linux. Still doesn't click anything real -- the tests themselves
-    # monkeypatch every actual OS call -- but it does catch a renamed or
-    # removed pywin32 attribute that the Linux job can't see.
+    # The real pywin32/pyautogui are installed here (sys_platform == 'win32'
+    # deps), but conftest.py still replaces them with stubs for the unit
+    # tests. Only tests/test_windows_real.py runs them for real.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

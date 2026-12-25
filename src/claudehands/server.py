@@ -31,8 +31,11 @@ def screenshot(region: bool = False, window: str | None = None) -> ImageContent:
     whole screen -- takes precedence over region if both are passed. If
     region=True (and window isn't given), interactively select a region
     first (only supported on the Linux/Wayland backend; raises on Windows).
-    On Windows with multiple monitors at different DPI/scaling settings,
-    the image's pixel coordinates may not line up 1:1 with the coordinates
+    On Linux, a pixel in the picture is the same unit move_mouse/click_at use,
+    even on a scaled display; for a window or region picture, add its top left
+    position to get screen coordinates.
+    On Windows with multiple monitors at different DPI/scaling settings, the
+    image's pixel coordinates may not line up 1:1 with the coordinates
     move_mouse/click_at expect -- this hasn't been verified on a real
     multi-monitor Windows setup, so treat coordinates read off a screenshot
     there with extra caution and confirm with get_mouse_position."""
