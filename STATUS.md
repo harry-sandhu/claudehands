@@ -23,7 +23,7 @@ windows, not just written to spec:
   a root-free path (`_wayland_keyboard.py`, a direct
   `zwp_virtual_keyboard_v1` client) over ydotool, falling back to
   ydotool automatically if the compositor doesn't support it; against
-  XWayland windows they always use ydotool -- see the note below this
+  XWayland windows they use Hyprland's sendshortcut or ydotool -- see the note below this
   list for why.
 - Window management: list, focus, close, move, resize, minimize,
   maximize, restore, tiled/floating toggle, workspace switching
@@ -58,7 +58,7 @@ backspacing through a real field. It does *not* work against XWayland
 windows, and this isn't a guess either: typing into a real `xterm` was
 confirmed to come out as garbage (XWayland decoding against its own
 default keymap instead of the one this module uploads), so XWayland
-windows are routed to ydotool automatically via
+windows are routed elsewhere (see below) via
 `_focused_window_is_xwayland()`. Like the pointer path, this is one
 implementing session's testing on one machine -- verified-but-young for
 native Wayland, confirmed-unworkable (by design, routed around) for
@@ -78,18 +78,17 @@ what you were actually doing. That's no longer true:
   doesn't exist (the name is `hl.dsp.cursor.move`), and the fallback hid it.
 - **Keyboard against a native Wayland window**: root-free, via
   `_wayland_keyboard.py`.
-- **Keyboard against an XWayland window**: still needs `ydotool` (so
-  still needs root once), because XWayland doesn't pick up a keymap
-  uploaded via the root-free protocol -- confirmed live, not assumed;
-  see the note above this section.
+- **Keyboard against an XWayland window on Hyprland**: root-free, via
+  `_hypr_keys.py` (Hyprland's `sendshortcut`, keys chosen with
+  libxkbcommon). The idea comes from hypruse 0.16.1. Checked in an `xterm`
+  on a nested Hyprland 0.57.2: all printable ASCII plus layout characters on
+  US, UK, German and French, and key combos. Not checked: the older
+  `hyprland.conf` syntax, games, and Caps Lock being on.
 
-So on Hyprland with native Wayland apps, nothing here needs root. Typing
-into an XWayland app does, and so does moving the pointer on Sway and KDE.
-
-An earlier version of this file said hypruse has the same XWayland typing
-problem. That was wrong: it was tested by calling an internal function, and
-hypruse's `keyboard` tool fixed it in 0.16.1 by using Hyprland's
-`sendshortcut`. That route isn't used here yet.
+On Hyprland, `ydotool` (and so root) is now needed only for text the first
+keyboard layout can't produce in an XWayland window, or while another layout
+is active, and for `key_down()`/`key_up()` there. Sway needs it for XWayland
+typing. KDE needs it for all mouse and keyboard input.
 
 ## Sway support
 
@@ -135,21 +134,13 @@ Two real surprises found only by testing, not by reading docs:
   message-type list (13 types, none of them cursor-related) and checking
   a real `get_seats` reply (no coordinates in it). Hyprland has
   `hyprctl cursorpos`/`movecursor` as its own extension for exactly this;
-  Sway has nothing equivalent. So on Sway: `get_mouse_position()` isn't
-  registered as a tool at all (`SUPPORTS_CURSOR_QUERY = False`), and
-  `move_mouse()` can only send an uncalibrated `ydotool mousemove -a`
-  (no way to read back where it actually landed to self-correct, unlike
-  Hyprland's own calibrated fallback). This was tested live, not just
-  reasoned about: a `move_mouse()` + `click()` call aimed at a real
-  button, using coordinates read from a real screenshot, did *not* land
-  on the button (the dialog stayed open) -- confirmed exactly the kind of
-  wrong-landing failure this lack of calibration predicts. A relative
-  motion from a known reference point (pinning to a screen corner first)
-  does land correctly, since that's a wire-protocol-level event rather
-  than ydotool's own absolute positioning, but `move_mouse()` itself
-  doesn't use that technique and isn't expected to work reliably on Sway
-  as a result -- treat Sway mouse *positioning* as unverified even though
-  mouse *clicking/dragging/scrolling* themselves are confirmed working.
+  Sway has nothing equivalent. So on Sway `get_mouse_position()` isn't
+  registered as a tool (`SUPPORTS_CURSOR_QUERY = False`).
+- **Placing the pointer** on Sway uses the virtual pointer's
+  `motion_absolute` request, which needs no root and no calibration. Checked
+  on a headless Sway: clicks and a drag landed on the exact pixel, also with
+  a second output at a negative position. An earlier version used
+  `ydotool mousemove -a`, which missed.
 
 ## KDE support
 
@@ -280,8 +271,7 @@ real desktop, and that specific step hasn't been confirmed end-to-end.
   applying it hasn't been confirmed end-to-end on a clean system yet.
   Matters less than it did when written, though: see "Root is no longer
   always required" above -- `ydotoold`/`/dev/uinput` access is now only
-  needed for typing into XWayland apps, not for mouse or native-Wayland
-  keyboard input.
+  needed for the few cases listed there.
 
 ## Published
 
@@ -298,11 +288,9 @@ real desktop, and that specific step hasn't been confirmed end-to-end.
 ## The honest one-line version
 
 If you're on Linux/Hyprland, this works and has been checked against
-real windows. If you're on Linux/Sway, window management and root-free
-mouse/keyboard are also checked against real windows, but cursor
-*positioning* specifically (`move_mouse()`) isn't calibrated there and
-confirmed not to land reliably, unlike on Hyprland -- see "Sway support"
-above. If you're on Linux/KDE, window management is checked against
+real windows. If you're on Linux/Sway, window management, mouse and native
+Wayland typing are also checked, on nested or headless sessions; typing into
+XWayland apps there needs `ydotool`. If you're on Linux/KDE, window management is checked against
 real windows, cursor *reading* works, and screenshots work through
 Spectacle (checked on a headless KWin only), but neither mouse clicking/
 dragging/scrolling nor keyboard typing are root-free (KWin doesn't

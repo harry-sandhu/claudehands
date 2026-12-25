@@ -10,6 +10,8 @@ that fell through to the hyprctl path by mistake fails loudly instead of
 silently calling a real (or missing) hyprctl binary.
 """
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from nimblehands.backends import linux
@@ -121,8 +123,25 @@ def test_focused_window_is_xwayland_dispatches_to_sway(monkeypatch):
     assert linux._focused_window_is_xwayland() is False
 
 
-def test_move_mouse_dispatches_to_sway_uncalibrated(monkeypatch):
+def test_move_mouse_places_the_virtual_pointer_within_the_output_layout(monkeypatch):
     calls = []
+    pointer = MagicMock()
+    pointer.motion_absolute.side_effect = lambda *args: calls.append(args)
+    monkeypatch.setattr(linux._sway, "layout_box", lambda: (-800, 0, 2080, 720))
+    monkeypatch.setattr(linux._wayland_input, "get_virtual_pointer", lambda: pointer)
+    linux.move_mouse(100, 200)
+    linux.move_mouse(-5000, 5000)  # off the layout: clamped, not wrapped
+    assert calls == [(900, 200, 2080, 720), (0, 719, 2080, 720)]
+
+
+def test_move_mouse_falls_back_to_ydotool_without_the_virtual_pointer(monkeypatch):
+    calls = []
+
+    def _unavailable():
+        raise linux._wayland_input.ProtocolUnavailable("no")
+
+    monkeypatch.setattr(linux._sway, "layout_box", lambda: (0, 0, 1280, 720))
+    monkeypatch.setattr(linux._wayland_input, "get_virtual_pointer", _unavailable)
     monkeypatch.setattr(linux._sway, "move_mouse_uncalibrated", lambda x, y: calls.append((x, y)))
     linux.move_mouse(100, 200)
     assert calls == [(100, 200)]

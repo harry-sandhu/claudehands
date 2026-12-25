@@ -33,12 +33,11 @@ GET_CONFIG, SEND_TICK, SYNC, GET_BINDING_STATE, GET_INPUTS, GET_SEATS) and
 confirming live that GET_SEATS' real reply has no pointer coordinates in it
 at all: Sway's IPC has no way to read or set the pointer's absolute screen
 position, unlike Hyprland's own `cursorpos`/`movecursor` hyprctl extensions.
-So on Sway, move_mouse() can only send an uncalibrated ydotool absolute
-move (no way to read back where it actually landed to self-correct, unlike
-Hyprland's _calibrate_ydotool_scale fallback), and get_mouse_position() is
-unsupported outright -- see SUPPORTS_CURSOR_QUERY in linux.py, which
-server.py uses to leave that tool out of the list entirely on Sway rather
-than exposing one that always errors.
+So get_mouse_position() is unsupported on Sway -- see
+SUPPORTS_CURSOR_QUERY in linux.py, which server.py uses to leave that tool
+out of the list entirely. Setting the position doesn't go through IPC at all:
+linux.py uses the virtual pointer, with layout_box() from here, and
+move_mouse_uncalibrated() is only its fallback.
 """
 
 import json
@@ -75,6 +74,20 @@ def _tree() -> dict:
     result = _run(["swaymsg", "-t", "get_tree"])
     _require_ok(result, "swaymsg -t get_tree")
     return json.loads(result.stdout)
+
+
+def layout_box() -> tuple[int, int, int, int]:
+    """(left, top, width, height) of the box around all active outputs, in
+    logical coordinates."""
+    result = _run(["swaymsg", "-t", "get_outputs"])
+    _require_ok(result, "swaymsg -t get_outputs")
+    rects = [o["rect"] for o in json.loads(result.stdout) if o.get("active")]
+    if not rects:
+        raise RuntimeError("sway reports no active outputs")
+    left, top = min(r["x"] for r in rects), min(r["y"] for r in rects)
+    right = max(r["x"] + r["width"] for r in rects)
+    bottom = max(r["y"] + r["height"] for r in rects)
+    return left, top, right - left, bottom - top
 
 
 def _walk(node: dict) -> Iterator[dict]:

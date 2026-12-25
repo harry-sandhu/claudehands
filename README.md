@@ -14,7 +14,7 @@ Anthropic's own "computer use" runs on macOS and Windows and is closed
 source; this is an open one that also runs on Linux. See
 [STATUS.md](STATUS.md) for a plain breakdown of what's actually been
 verified vs. written-but-unproven vs. not built yet (Sway's and KDE's own
-caveats, like unverified cursor positioning and KDE's lack of root-free
+caveats, like KDE's unverified cursor positioning and lack of root-free
 input, are there too -- neither is identical to the Hyprland support).
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
@@ -46,8 +46,8 @@ called out throughout this README.
 | Toggle floating | Yes | Yes | Not applicable | Not applicable |
 | Screenshots | Yes | Yes | Yes, through Spectacle | Written, no region select |
 | Mouse buttons without root | Yes | Yes | No, uses `ydotool` | Not applicable |
-| Typing without root | Native Wayland windows | Native Wayland windows | No, uses `ydotool` | Not applicable |
-| Move cursor to a position | Yes | Unreliable | Unverified | Written |
+| Typing without root | Yes | Native Wayland windows | No, uses `ydotool` | Not applicable |
+| Move cursor to a position | Yes | Yes | Unverified | Written |
 | Read cursor position | Yes | No | Yes | Written |
 
 "Yes" means checked against a real running session (nested or headless,
@@ -304,9 +304,11 @@ same access you have.
   content from people you don't trust.
 - Close or lock password managers, banking pages and private chats first.
   Screenshots and clipboard contents are sent to the model.
-- There is no read-only mode in the server. To get one, allow only the
-  tools that look (`screenshot`, `list_windows`, `active_window`) in your
-  MCP client's permission settings and leave the rest asking every time.
+- For a read-only server, add `--read-only` to the command you register:
+  `claude mcp add nimblehands --scope user -- uvx nimblehands --read-only`.
+  It then offers only tools that look (screenshots, window and workspace
+  lists, `find_elements`): nothing that clicks, types, changes windows or
+  reads the clipboard. Screenshots are still sent to the model.
 
 ## Known limitations
 
@@ -382,16 +384,18 @@ same access you have.
   checked against `hyprctl cursorpos`) and corrects for it. This assumes a
   roughly constant, linear ratio and caches it per monitor (name +
   resolution), recalibrating automatically if the focused monitor or its
-  resolution changes mid-session. On Sway specifically, there's no
-  calibration at all: Sway's IPC has no way to read the cursor's position
-  back (confirmed by checking its complete message-type list), so
-  `move_mouse()` there sends `ydotool`'s absolute move uncorrected and
-  `get_mouse_position()` isn't offered as a tool at all. Live-tested: a
-  `move_mouse()` + `click()` aimed at a real on-screen button, using
-  coordinates read from a real screenshot, did not land on it. Treat
-  cursor *positioning* as unverified on Sway even though
-  clicking/dragging/scrolling at the cursor's current position work fine
-  there.
+  resolution changes mid-session. Sway doesn't use this: `move_mouse()`
+  there places the pointer through the root-free virtual pointer, which was
+  checked to land on the exact pixel on a headless Sway with one and two
+  outputs. `ydotool` is only its fallback. Sway has no way to read the
+  cursor's position back, so `get_mouse_position()` isn't offered there.
+- Linux: typing into an XWayland window on Hyprland goes through Hyprland's
+  `sendshortcut`, without root. It was checked on Hyprland 0.57.2 with US,
+  UK, German and French layouts. It falls back to `ydotool` (which needs
+  root once) when the text has a character your first keyboard layout has no
+  key for (including dead keys, such as `^` on a German layout), when
+  another layout is active, and for `key_down()`/`key_up()`. On Sway,
+  XWayland typing always uses `ydotool`.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display: not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.

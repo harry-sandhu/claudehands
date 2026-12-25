@@ -3,6 +3,7 @@ backend `nimblehands.backends.get_backend()` selects (Linux/Wayland or
 Windows). See backends/linux.py and backends/windows.py for the actual
 OS calls."""
 
+import argparse
 import base64
 import json
 import time
@@ -386,7 +387,29 @@ if getattr(_backend, "SUPPORTS_ACCESSIBILITY", False):
         return _backend.find_elements(address, role, name_contains)
 
 
-def main() -> None:
+# The only tools kept by --read-only. A list of what stays, so a tool added
+# later is left out until someone decides it changes nothing.
+_READ_ONLY_TOOLS = {
+    "screenshot", "wait", "find_window", "wait_for_window", "list_windows", "active_window",
+    "get_mouse_position", "list_workspaces", "find_elements",
+}
+
+
+def _make_read_only() -> None:
+    for tool in list(mcp._tool_manager.list_tools()):
+        if tool.name not in _READ_ONLY_TOOLS:
+            mcp.remove_tool(tool.name)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="nimblehands", description="Desktop-control MCP server.")
+    parser.add_argument(
+        "--read-only",
+        action="store_true",
+        help="offer only tools that look at the screen: nothing that clicks, types or changes windows",
+    )
+    if parser.parse_args(argv).read_only:
+        _make_read_only()
     mcp.run()
 
 

@@ -15,9 +15,9 @@ to Sway do not carry over to KDE at all -- see _kde.py's module docstring).
 Keyboard input (type_text, press_combo, key_down, key_up) prefers a
 root-free path -- _wayland_keyboard.py's direct zwp_virtual_keyboard_v1
 client (no uinput, no daemon, no root) -- but only against native
-Wayland windows; XWayland windows go straight to ydotool instead, which
-injects raw evdev events via /dev/uinput, since XWayland clients were
-confirmed to decode root-free keyboard input incorrectly (see below).
+Wayland windows, since XWayland clients were confirmed to decode it
+incorrectly (see below). XWayland windows get Hyprland's `sendshortcut`
+(_hypr_keys.py) where possible, and ydotool (/dev/uinput) otherwise.
 _focused_window_is_xwayland() picks which path a given call uses, by
 asking hyprctl which kind of surface currently has focus.
 
@@ -53,7 +53,8 @@ the compositor doesn't advertise that protocol. `scroll()` prefers wlrctl
 _wayland_input.py client, then ydotool Page-Up/Page-Down keypresses as
 the last resort -- see scroll() below. move_mouse() itself goes through
 Hyprland's own `movecursor` dispatch (already root-free), not
-_wayland_input.py -- see the comment above move_mouse() for why.
+_wayland_input.py -- see the comment above move_mouse() for why. Sway has
+no such dispatcher, so there the virtual pointer places the cursor.
 
 Window-management dispatches (focus, workspace switching, move/resize,
 close) on Hyprland try mainline Hyprland's plain-string `hyprctl dispatch`
@@ -78,7 +79,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import _kde, _sway, _wayland_input, _wayland_keyboard
+from . import _hypr_keys, _kde, _sway, _wayland_input, _wayland_keyboard
 from ._common import waypoints
 
 # Sway is detected, not assumed, by $SWAYSOCK being set -- swaymsg/sway
@@ -102,6 +103,8 @@ _KDE_ACTIVE = (
     and not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
 )
 
+_HYPRLAND_ACTIVE = bool(os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"))
+
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = True
 SUPPORTS_WORKSPACES = True
@@ -116,9 +119,7 @@ SUPPORTS_ACCESSIBILITY = True
 # all (confirmed by checking its complete message-type list against a real
 # running session -- see _sway.py's module docstring), unlike Hyprland's own
 # `hyprctl cursorpos` extension -- so get_mouse_position() can't be offered
-# there. move_mouse() itself still works on Sway (an uncalibrated ydotool
-# absolute move), just without Hyprland's self-calibration, since that also
-# depends on reading the cursor back. KDE sits in between: its
+# there. move_mouse() itself works on Sway through the virtual pointer. KDE sits in between: its
 # `workspace.cursorPos` is read-only too (confirmed live, assigning to it
 # raises a script error), but -- unlike Sway -- it CAN be read, confirmed
 # live, so get_mouse_position() works there and move_mouse() gets the same
@@ -667,13 +668,10 @@ def move_mouse(x: int, y: int) -> None:
     engage for that failure mode.
 
     On Sway, skips hyprctl entirely (it may not even be installed there)
-    and sends an uncalibrated ydotool absolute move directly -- Sway's IPC
-    has no way to read back where the pointer actually lands, so unlike
-    the Hyprland fallback above, this can't self-correct for ydotool's own
-    observed scale error. See _sway.move_mouse_uncalibrated()'s docstring.
+    and places the root-free virtual pointer, see _move_mouse_sway().
     """
     if _SWAY_ACTIVE:
-        _sway.move_mouse_uncalibrated(x, y)
+        _move_mouse_sway(x, y)
         return
     if _KDE_ACTIVE:
         _kde.move_mouse(x, y)
@@ -688,6 +686,22 @@ def move_mouse(x: int, y: int) -> None:
             _run(["ydotool", "mousemove", "-a", str(corrected_x), str(corrected_y)]),
             "ydotool mousemove",
         )
+
+
+def _move_mouse_sway(x: int, y: int) -> None:
+    """Place the pointer with the root-free virtual pointer, which takes a
+    position within the box around all outputs. ydotool is the fallback."""
+    try:
+        left, top, width, height = _sway.layout_box()
+        _wayland_input.get_virtual_pointer().motion_absolute(
+            min(max(x - left, 0), width - 1), min(max(y - top, 0), height - 1), width, height
+        )
+        return
+    except _wayland_input.ProtocolUnavailable:
+        pass
+    except OSError:
+        _wayland_input.reset()
+    _sway.move_mouse_uncalibrated(x, y)
 
 
 def _press_button(button: str) -> bool:
@@ -788,7 +802,8 @@ def _focused_window_is_xwayland() -> bool:
 
 def type_text(text: str) -> None:
     if _focused_window_is_xwayland():
-        _require_ok(_run(["ydotool", "type", "--", text]), "ydotool type")
+        if not (_HYPRLAND_ACTIVE and _hypr_keys.type_text(text)):
+            _require_ok(_run(["ydotool", "type", "--", text]), "ydotool type")
         return
     try:
         _wayland_keyboard.type_text(text)
@@ -844,6 +859,8 @@ def press_combo(mods: list[str], target: str) -> None:
             pass
         except OSError:
             _wayland_keyboard.reset()
+    elif _HYPRLAND_ACTIVE and _hypr_keys.press_combo(mods, target):
+        return
     mod_codes = [_keycode(m) for m in mods]
     target_code = _keycode(target)
     seq = [f"{c}:1" for c in mod_codes]

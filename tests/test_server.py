@@ -322,3 +322,19 @@ def test_find_elements_passes_through(fake_backend):
     result = server.find_elements("0xabc", role="button", name_contains="OK")
     assert fake_backend.calls == [("find_elements", "0xabc", "button", "OK")]
     assert json.loads(result) == [{"role": "button", "name": "OK", "at": [10, 20], "size": [80, 30]}]
+
+
+def test_read_only_keeps_only_tools_that_change_nothing(monkeypatch):
+    server_tools = server.mcp._tool_manager._tools
+    monkeypatch.setattr(server.mcp._tool_manager, "_tools", dict(server_tools))
+    monkeypatch.setattr(server.mcp, "run", lambda: None)
+    server.main(["--read-only"])
+    left = {tool.name for tool in server.mcp._tool_manager.list_tools()}
+    assert "screenshot" in left
+    assert left <= server._READ_ONLY_TOOLS
+
+
+def test_a_misspelled_flag_stops_the_server_instead_of_allowing_everything(monkeypatch):
+    monkeypatch.setattr(server.mcp, "run", lambda: pytest.fail("server started"))
+    with pytest.raises(SystemExit):
+        server.main(["--readonly"])

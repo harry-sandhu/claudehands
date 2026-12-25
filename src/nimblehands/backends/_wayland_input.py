@@ -6,17 +6,9 @@ stdlib `socket`/`struct` rather than a third-party Wayland binding, the
 same dependency-free approach the competing project "hypruse" uses (its
 source was read directly to confirm this, not just its README).
 
-Scope is deliberately narrow: button press/release and axis (scroll)
-events only. Absolute cursor positioning stays on Hyprland's own
-`movecursor` dispatch (linux.py's move_mouse()) -- that path is already
-root-free and is the single authority for Hyprland's own cursor state
-(see the comment above move_mouse() in linux.py for why going through
-hyprctl matters there). Keyboard input stays on ydotool entirely: this
-project already tried the keyboard half of this approach (wtype, which
-uses the sibling virtual-keyboard protocol) and found it unreliable
-against XWayland clients -- see linux.py's module docstring. Replacing
-keyboard input the same way this module replaces mouse buttons would need
-its own independent live-testing effort, not a copy of this file.
+It does button press/release, axis (scroll) events, and absolute
+positioning for Sway. On Hyprland, positioning stays on Hyprland's own
+cursor dispatcher (see move_mouse() in linux.py for why).
 
 Protocol opcodes below come from reading
 wlr-virtual-pointer-unstable-v1.xml directly (not from memory/guesswork),
@@ -47,6 +39,7 @@ _DISPLAY_OP_GET_REGISTRY = 1
 # zwlr_virtual_pointer_v1 request opcodes, in the order the protocol XML
 # defines them (Wayland assigns opcodes by request-declaration order).
 _OP_MOTION = 0
+_OP_MOTION_ABSOLUTE = 1
 _OP_BUTTON = 2
 _OP_AXIS = 3
 _OP_FRAME = 4
@@ -212,6 +205,13 @@ class _VirtualPointer:
     def motion(self, dx: float, dy: float) -> None:
         body = struct.pack("<Iii", self._timestamp(), _to_fixed(dx), _to_fixed(dy))
         self._send(_POINTER_ID, _OP_MOTION, body)
+        self._send(_POINTER_ID, _OP_FRAME)
+
+    def motion_absolute(self, x: int, y: int, width: int, height: int) -> None:
+        """Put the pointer at (x, y) within a width by height area that the
+        compositor stretches over the whole output layout."""
+        body = struct.pack("<IIIII", self._timestamp(), x, y, width, height)
+        self._send(_POINTER_ID, _OP_MOTION_ABSOLUTE, body)
         self._send(_POINTER_ID, _OP_FRAME)
 
     def axis(self, vertical: float = 0, horizontal: float = 0) -> None:
