@@ -1,5 +1,11 @@
-"""Linux/Wayland (Hyprland) backend: grim/slurp, ydotool, hyprctl,
-wl-clipboard.
+"""Linux/Wayland backend: grim/slurp, ydotool, wl-clipboard, plus either
+hyprctl (Hyprland) or swaymsg (Sway) for window/workspace/cursor management,
+whichever compositor is actually running -- detected once via _SWAY_ACTIVE
+below and dispatched out to _sway.py for the Sway-specific pieces, with
+every call to a Sway-specific function clearly marked `if _SWAY_ACTIVE:`.
+Hyprland is the far more thoroughly tested target (this project's original
+one); Sway support was added and live-verified against a real nested Sway
+session afterward -- see STATUS.md for exactly what was confirmed on each.
 
 Keyboard input (type_text, press_combo, key_down, key_up) prefers a
 root-free path -- _wayland_keyboard.py's direct zwp_virtual_keyboard_v1
@@ -45,8 +51,8 @@ Hyprland's own `movecursor` dispatch (already root-free), not
 _wayland_input.py -- see the comment above move_mouse() for why.
 
 Window-management dispatches (focus, workspace switching, move/resize,
-close) try mainline Hyprland's plain-string `hyprctl dispatch` syntax
-first. Some builds (observed: a Hyprland build customized via the
+close) on Hyprland try mainline Hyprland's plain-string `hyprctl dispatch`
+syntax first. Some builds (observed: a Hyprland build customized via the
 "caelestia" dotfiles) route `hyprctl dispatch` through a Lua interpreter
 instead, breaking that syntax with an `hl.dispatch(...)` error. When that
 specific error shows up, these functions retry with the equivalent
@@ -54,10 +60,12 @@ specific error shows up, these functions retry with the equivalent
 against one such machine by reading its dotfiles' own Lua config
 (hl.dsp.focus, hl.dsp.window.*) and live-testing each call; it is not
 derived from any documented/stable API, so it may break on other
-Lua-dispatch builds.
+Lua-dispatch builds. Sway has no equivalent quirk (one stable `swaymsg`
+command syntax, confirmed against a real session) -- see _sway.py.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -65,14 +73,31 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import _wayland_input, _wayland_keyboard
+from . import _sway, _wayland_input, _wayland_keyboard
 from ._common import waypoints
+
+# Sway is detected, not assumed, by $SWAYSOCK being set -- swaymsg/sway
+# itself set this for every real sway session, nested or not (confirmed
+# live). $HYPRLAND_INSTANCE_SIGNATURE is checked first and wins if somehow
+# both are set (shouldn't happen in practice), since Hyprland is this
+# project's original, far-more-tested target and every function below has
+# always defaulted to it. Computed once at import time: a compositor
+# doesn't change mid-process.
+_SWAY_ACTIVE = bool(os.environ.get("SWAYSOCK")) and not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
 
 SUPPORTS_SCROLL = True
 SUPPORTS_REGION_SCREENSHOT = True
 SUPPORTS_WORKSPACES = True
 SUPPORTS_FLOATING = True
 SUPPORTS_ACCESSIBILITY = True
+# Sway's IPC has no way to read the pointer's current absolute position at
+# all (confirmed by checking its complete message-type list against a real
+# running session -- see _sway.py's module docstring), unlike Hyprland's own
+# `hyprctl cursorpos` extension -- so get_mouse_position() can't be offered
+# there. move_mouse() itself still works on Sway (an uncalibrated ydotool
+# absolute move), just without Hyprland's self-calibration, since that also
+# depends on reading the cursor back.
+SUPPORTS_CURSOR_QUERY = not _SWAY_ACTIVE
 
 _CLICK_CODES = {"left": "0xC0", "right": "0xC1", "middle": "0xC2"}
 # ydotool click's byte is a bitmask: 0x40 = press, 0x80 = release, with the
@@ -187,9 +212,13 @@ def _dispatch(mainline_args: list[str], lua_call: str, action: str) -> str:
 
 
 def _client_info(address: str) -> dict:
-    """Look up a single window's current `hyprctl clients -j` entry by
-    address -- used wherever a window's *live* state (geometry, workspace,
-    fullscreen flag) needs to be read rather than assumed."""
+    """Look up a single window's current state by address -- used wherever
+    a window's *live* state (geometry, workspace, fullscreen flag) needs to
+    be read rather than assumed. Dispatches to _sway.py's own lookup, which
+    returns the same JSON key vocabulary as hyprctl's below, when Sway is
+    the active compositor (see _SWAY_ACTIVE)."""
+    if _SWAY_ACTIVE:
+        return _sway.client_info(address)
     clients = json.loads(_run(["hyprctl", "clients", "-j"]).stdout)
     match = next((c for c in clients if c["address"] == address), None)
     if match is None:
@@ -225,18 +254,24 @@ def screenshot(region: bool = False, window: str | None = None) -> bytes:
 
 
 def list_windows() -> str:
+    if _SWAY_ACTIVE:
+        return _sway.list_windows()
     result = _run(["hyprctl", "clients", "-j"])
     _require_ok(result, "hyprctl clients")
     return result.stdout
 
 
 def active_window() -> str:
+    if _SWAY_ACTIVE:
+        return _sway.active_window()
     result = _run(["hyprctl", "activewindow", "-j"])
     _require_ok(result, "hyprctl activewindow")
     return result.stdout
 
 
 def focus_window(address: str) -> str:
+    if _SWAY_ACTIVE:
+        return _sway.focus_window(address)
     return _dispatch(
         ["focuswindow", f"address:{address}"],
         f"hl.dsp.focus({{window={_lua_str('address:' + address)}}})",
@@ -247,7 +282,11 @@ def focus_window(address: str) -> str:
 def switch_workspace(workspace: str) -> str:
     """Switch the active workspace. `workspace` can be a number ("3"), a
     relative move ("+1", "-1"), or a special-workspace name
-    ("special:foo")."""
+    ("special:foo") on Hyprland; on Sway, a number or name (Sway has no
+    "special workspace" concept -- see minimize_window()/restore_window()
+    below for Sway's own native equivalent)."""
+    if _SWAY_ACTIVE:
+        return _sway.switch_workspace(workspace)
     lua_value = workspace if workspace.isdigit() else _lua_str(workspace)
     return _dispatch(
         ["workspace", workspace],
@@ -257,9 +296,13 @@ def switch_workspace(workspace: str) -> str:
 
 
 def set_window_workspace(address: str, workspace: str) -> str:
-    """Move a window to a workspace without following it there. Use this
-    to "minimize" (move to a special workspace, e.g. "special:minimized")
-    and to restore it (move back to a normal workspace number)."""
+    """Move a window to a workspace without following it there. On
+    Hyprland, use this to "minimize" (move to a special workspace, e.g.
+    "special:minimized") and to restore it (move back to a normal
+    workspace number) -- on Sway, minimize_window()/restore_window() use
+    Sway's own native scratchpad instead, not this function."""
+    if _SWAY_ACTIVE:
+        return _sway.set_window_workspace(address, workspace)
     _check_dispatch_arg(workspace, "workspace")
     _check_dispatch_arg(address, "address")
     lua_value = workspace if workspace.isdigit() else _lua_str(workspace)
@@ -273,6 +316,8 @@ def set_window_workspace(address: str, workspace: str) -> str:
 def toggle_floating(address: str) -> str:
     """Toggle a window between tiled and floating. move_window/resize_window
     only have a visible effect while a window is floating."""
+    if _SWAY_ACTIVE:
+        return _sway.toggle_floating(address)
     return _dispatch(
         ["togglefloating", f"address:{address}"],
         f"hl.dsp.window.float({{window={_lua_str('address:' + address)}}})",
@@ -287,6 +332,8 @@ _TILED_NO_EFFECT_NOTE = (
 
 
 def move_window(address: str, x: int, y: int) -> str:
+    if _SWAY_ACTIVE:
+        return _sway.move_window(address, x, y)
     _check_dispatch_arg(address, "address")
     is_floating = _client_info(address).get("floating", True)
     result = _dispatch(
@@ -298,6 +345,8 @@ def move_window(address: str, x: int, y: int) -> str:
 
 
 def resize_window(address: str, width: int, height: int) -> str:
+    if _SWAY_ACTIVE:
+        return _sway.resize_window(address, width, height)
     _check_dispatch_arg(address, "address")
     is_floating = _client_info(address).get("floating", True)
     result = _dispatch(
@@ -309,6 +358,8 @@ def resize_window(address: str, width: int, height: int) -> str:
 
 
 def close_window(address: str) -> str:
+    if _SWAY_ACTIVE:
+        return _sway.close_window(address)
     return _dispatch(
         ["closewindow", f"address:{address}"],
         f"hl.dsp.window.close({{window={_lua_str('address:' + address)}}})",
@@ -317,30 +368,37 @@ def close_window(address: str) -> str:
 
 
 def list_workspaces() -> str:
+    if _SWAY_ACTIVE:
+        return _sway.list_workspaces()
     result = _run(["hyprctl", "workspaces", "-j"])
     _require_ok(result, "hyprctl workspaces")
     return result.stdout
 
 
 def minimize_window(address: str) -> str:
-    """Move a window to a special workspace, out of sight. Hyprland has no
-    native minimize concept; this is the standard workaround. Use
-    restore_window() to bring it back."""
+    """Move a window out of sight. On Hyprland (no native minimize concept)
+    this is the standard special-workspace workaround; on Sway, this uses
+    Sway's own native scratchpad instead, confirmed live to be a purpose-
+    built primitive for exactly this rather than a repurposed workaround.
+    Use restore_window() to bring it back either way."""
+    if _SWAY_ACTIVE:
+        return _sway.minimize_window(address)
     return set_window_workspace(address, "special:minimized")
 
 
 def restore_window(address: str) -> str:
     """Undo minimize_window() and/or maximize_window(). Minimized and
-    maximized are independent states in Hyprland (a window can be either,
-    both, or neither), so this checks the window's actual current state
-    via hyprctl rather than assuming which one applies: if it's on a
-    special workspace, moves it back to the currently active workspace;
-    if it's fullscreened, toggles that back off. An earlier version of
-    this function only handled the minimize case, so calling it after
+    maximized are independent states (a window can be either, both, or
+    neither), so this checks the window's actual current state rather than
+    assuming which one applies: if it's minimized, un-minimizes it; if it's
+    fullscreened, toggles that back off. An earlier version of this
+    function only handled the minimize case, so calling it after
     maximize_window() silently left the window stuck maximized -- fixed
-    here by actually checking "fullscreen" in the window's own hyprctl
-    state instead of assuming "move workspace" always undoes whatever
-    state the window is in."""
+    here by actually checking "fullscreen" in the window's own state
+    instead of assuming "move workspace"/"scratchpad show" always undoes
+    whatever state the window is in."""
+    if _SWAY_ACTIVE:
+        return _sway.restore_window(address)
     client = _client_info(address)
     result = "ok"
     if client.get("workspace", {}).get("type") == "special":
@@ -363,11 +421,17 @@ def maximize_window(address: str) -> str:
     window on this machine's Lua-dispatch build.
 
     Unlike Windows' SW_MAXIMIZE (idempotent -- maximizing an already-
-    maximized window is a no-op), this dispatch TOGGLES: calling it twice
-    un-maximizes. Call restore_window() (which checks the window's real
-    fullscreen state rather than assuming) or this function again to undo,
-    not a second maximize_window() expecting it to stay maximized.
+    maximized window is a no-op), this Hyprland dispatch TOGGLES: calling
+    it twice un-maximizes. Call restore_window() (which checks the
+    window's real fullscreen state rather than assuming) or this function
+    again to undo, not a second maximize_window() expecting it to stay
+    maximized. Sway's own `fullscreen enable` (used instead of this when
+    _SWAY_ACTIVE) does not have this quirk -- confirmed live, calling it
+    twice in a row stays fullscreen rather than toggling back off, so it
+    matches Windows' idempotent semantics directly.
     """
+    if _SWAY_ACTIVE:
+        return _sway.maximize_window(address)
     focus_window(address)
     return _dispatch(
         ["fullscreen", "1"],
@@ -456,6 +520,18 @@ def _calibrate_ydotool_scale() -> tuple[float, float]:
 
 
 def get_mouse_position() -> tuple[int, int]:
+    if _SWAY_ACTIVE:
+        # Sway's IPC has no cursor-position query at all -- confirmed by
+        # checking its complete message-type list (`man 7 sway-ipc`) and a
+        # real get_seats reply against a running session, neither of which
+        # carries pointer coordinates. server.py's SUPPORTS_CURSOR_QUERY
+        # check should keep this from ever being registered as a tool on
+        # Sway in the first place; this is the direct-call safety net.
+        raise RuntimeError(
+            "get_mouse_position() is unsupported on Sway: its IPC has no "
+            "way to read the pointer's current position, unlike "
+            "Hyprland's own `hyprctl cursorpos` extension."
+        )
     return _cursorpos()
 
 
@@ -475,17 +551,25 @@ def move_mouse(x: int, y: int) -> None:
     a later click() lands where the screenshot shows.
 
     Falls back to a self-calibrated ydotool call if the dispatch fails
-    outright -- e.g. a non-Hyprland Wayland compositor, or (as seen on the
-    machine this was developed on) a Hyprland build whose Lua dispatch
-    wrapper doesn't expose a movecursor equivalent at all, in either
-    syntax. See _calibrate_ydotool_scale for why that fallback is
-    calibrated rather than passed through raw.
+    outright -- e.g. a Hyprland build whose Lua dispatch wrapper doesn't
+    expose a movecursor equivalent at all, in either syntax. See
+    _calibrate_ydotool_scale for why that fallback is calibrated rather
+    than passed through raw.
 
     Also falls back on subprocess.TimeoutExpired (not just RuntimeError):
     a hung `hyprctl dispatch` (e.g. a stuck compositor) raises that, not
     RuntimeError, and without catching it here the fallback would never
     engage for that failure mode.
+
+    On Sway, skips hyprctl entirely (it may not even be installed there)
+    and sends an uncalibrated ydotool absolute move directly -- Sway's IPC
+    has no way to read back where the pointer actually lands, so unlike
+    the Hyprland fallback above, this can't self-correct for ydotool's own
+    observed scale error. See _sway.move_mouse_uncalibrated()'s docstring.
     """
+    if _SWAY_ACTIVE:
+        _sway.move_mouse_uncalibrated(x, y)
+        return
     try:
         _dispatch(["movecursor", f"{x} {y}"], f"hl.dsp.movecursor({{x={x}, y={y}}})", "hyprctl movecursor")
     except (RuntimeError, subprocess.TimeoutExpired):
@@ -573,7 +657,16 @@ def _focused_window_is_xwayland() -> bool:
     evdev level, which XWayland's keymap does stay in sync with the same
     way a real keyboard's hotplug does. Defaulting to True (xwayland) on
     any detection failure picks the always-correct ydotool path over a
-    path that can silently type the wrong thing."""
+    path that can silently type the wrong thing.
+
+    On Sway, dispatches to _sway.py's own check instead of calling hyprctl
+    directly -- hyprctl isn't installed on a Sway-only machine at all, and
+    without this branch every call here would silently fall into the
+    `except OSError` below and always default to True, meaning the
+    root-free keyboard path (confirmed live to work correctly on Sway
+    too, same as Hyprland) would never actually get used there."""
+    if _SWAY_ACTIVE:
+        return _sway.focused_window_is_xwayland()
     try:
         result = _run(["hyprctl", "activewindow", "-j"])
         if result.returncode != 0:

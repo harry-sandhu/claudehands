@@ -821,3 +821,16 @@ def test_find_system_python3_raises_when_none_of_the_candidates_exist(monkeypatc
     monkeypatch.setattr(linux, "_ATSPI_PYTHON_CANDIDATES", ("/no/such/python3",))
     with pytest.raises(RuntimeError, match="couldn't find a system python3"):
         linux._find_system_python3()
+
+
+# -- Sway/Hyprland compositor detection --------------------------------------
+
+
+def test_supports_cursor_query_is_the_opposite_of_sway_active():
+    # Sway's IPC has no cursor-position query at all (see linux.py's
+    # SUPPORTS_CURSOR_QUERY comment and _sway.py's module docstring) -- this
+    # is a regression guard for the two staying in sync, not a test of
+    # compositor detection itself (which test_linux_sway_dispatch.py's
+    # fixture monkeypatches directly, since the real value is fixed for the
+    # whole process the moment linux.py is imported).
+    assert linux.SUPPORTS_CURSOR_QUERY == (not linux._SWAY_ACTIVE)

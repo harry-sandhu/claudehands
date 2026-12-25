@@ -165,12 +165,16 @@ def resize_window(address: str, width: int, height: int) -> str:
     return _backend.resize_window(address, width, height)
 
 
-@mcp.tool()
-def get_mouse_position() -> str:
-    """Return the cursor's current absolute screen coordinates as "x,y" --
-    e.g. to verify a move_mouse/drag actually landed where requested."""
-    x, y = _backend.get_mouse_position()
-    return f"{x},{y}"
+if getattr(_backend, "SUPPORTS_CURSOR_QUERY", True):
+    @mcp.tool()
+    def get_mouse_position() -> str:
+        """Return the cursor's current absolute screen coordinates as
+        "x,y" -- e.g. to verify a move_mouse/drag actually landed where
+        requested. Not available on Sway: its IPC has no way to read the
+        pointer's current position at all (unlike Hyprland's own hyprctl
+        extension for this), so this tool isn't registered there."""
+        x, y = _backend.get_mouse_position()
+        return f"{x},{y}"
 
 
 @mcp.tool()

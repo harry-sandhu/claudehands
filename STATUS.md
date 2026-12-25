@@ -1,9 +1,10 @@
 # Status
 
 Plain summary of what's actually proven to work, what's written but
-unproven, and what's not built at all. Updated as of `v0.2.0`
-(2026-12-24). See `CHANGELOG.md` for the detailed history and
-`README.md`'s "Known limitations" for per-feature caveats.
+unproven, and what's not built at all. Updated as of `v0.3.1` plus the
+unreleased Sway work below (2026-12-25). See `CHANGELOG.md` for the
+detailed history and `README.md`'s "Known limitations" for per-feature
+caveats.
 
 ## Works, verified against a real desktop
 
@@ -105,6 +106,66 @@ competitive gap; it's a limitation of the `zwp_virtual_keyboard_v1`
 protocol against XWayland that at least one other project hits too,
 and claudehands is at least as honest about it.
 
+## Sway support
+
+Added and live-tested against a real nested `sway` session (not just read
+from `man sway`/`man sway-ipc`, though those were read first and then
+checked against real behavior, which caught two real surprises -- see
+below). Confirmed working, the same way as the Hyprland rigor above
+(a real app, a real on-screen result checked, not just "no exception"):
+
+- Window management: list, focus, close, move/resize (floating only,
+  same as Hyprland), minimize/restore (via Sway's own native scratchpad,
+  not a copy of Hyprland's special-workspace hack), maximize/restore
+  (Sway's `fullscreen enable`/`disable` are each idempotent, unlike
+  Hyprland's toggle-only dispatch -- confirmed live, calling enable twice
+  stays fullscreen), workspace switching, moving a window to a workspace
+  without following.
+- The root-free mouse click/drag/scroll path (`_wayland_input.py`) and
+  the root-free keyboard path (`_wayland_keyboard.py`, native-Wayland
+  windows only, same XWayland caveat as Hyprland above): both reused
+  completely unchanged, since Sway is wlroots-based and speaks the same
+  protocols. Confirmed live: a root-free click landed on a real `zenity`
+  dialog's "Yes" button and closed it; `type_text()`/`press_combo()`
+  typed a real string into a real `zenity` entry field and submitted it
+  correctly, routed entirely through `linux.py`'s own public functions,
+  not called directly.
+- `screenshot(window=...)`: confirmed live, correctly cropped to a real
+  window's actual on-screen bounds using Sway's own geometry.
+
+Two real surprises found only by testing, not by reading docs:
+
+- **Sway's `move absolute position` errors outright on a tiled window**
+  ("Only floating containers can be moved to an absolute position"),
+  unlike Hyprland's `movewindowpixel` which silently no-ops. `resize set`
+  on a tiled window doesn't error, but silently reinterprets the numbers
+  as percentage points instead of pixels (the documented behavior for
+  tiled containers) -- neither is what a caller expects from
+  `move_window()`/`resize_window()`, so both now check floating state
+  *before* sending the command and return the same
+  "tiled, call toggle_floating() first" response Hyprland gives, instead
+  of either crashing or silently resizing by the wrong unit.
+- **Sway's IPC has no way to read or set the pointer's absolute screen
+  position at all** -- confirmed by reading `man 7 sway-ipc`'s complete
+  message-type list (13 types, none of them cursor-related) and checking
+  a real `get_seats` reply (no coordinates in it). Hyprland has
+  `hyprctl cursorpos`/`movecursor` as its own extension for exactly this;
+  Sway has nothing equivalent. So on Sway: `get_mouse_position()` isn't
+  registered as a tool at all (`SUPPORTS_CURSOR_QUERY = False`), and
+  `move_mouse()` can only send an uncalibrated `ydotool mousemove -a`
+  (no way to read back where it actually landed to self-correct, unlike
+  Hyprland's own calibrated fallback). This was tested live, not just
+  reasoned about: a `move_mouse()` + `click()` call aimed at a real
+  button, using coordinates read from a real screenshot, did *not* land
+  on the button (the dialog stayed open) -- confirmed exactly the kind of
+  wrong-landing failure this lack of calibration predicts. A relative
+  motion from a known reference point (pinning to a screen corner first)
+  does land correctly, since that's a wire-protocol-level event rather
+  than ydotool's own absolute positioning, but `move_mouse()` itself
+  doesn't use that technique and isn't expected to work reliably on Sway
+  as a result -- treat Sway mouse *positioning* as unverified even though
+  mouse *clicking/dragging/scrolling* themselves are confirmed working.
+
 ## Written, not yet verified
 
 - **The entire Windows backend** (`pyautogui` + `pywin32` + `uiautomation`
@@ -114,10 +175,6 @@ and claudehands is at least as honest about it.
   is only syntax-checked by CI, never actually run), but nobody has run
   any of it against a real Windows desktop. `scripts/windows_smoke_test.py`
   exercises `find_elements()` too now; see README for how to use it.
-- **Compositors other than Hyprland.** `grim`/`slurp` use standard
-  Wayland protocols and should work elsewhere; `ydotool` talks to the
-  kernel directly and is compositor-agnostic. Neither has actually been
-  tried on anything but Hyprland.
 - **The Lua-dispatch fallback** for customized Hyprland builds (seen on
   one machine's "caelestia" dotfiles). Reverse-engineered from that one
   case, unconfirmed elsewhere.
@@ -154,6 +211,9 @@ and claudehands is at least as honest about it.
 ## The honest one-line version
 
 If you're on Linux/Hyprland, this works and has been checked against
-real windows. If you're on Windows, you'd be the first person to
-actually run it, which is useful information either way, so please
-report back.
+real windows. If you're on Linux/Sway, window management and root-free
+mouse/keyboard are also checked against real windows, but cursor
+*positioning* specifically (`move_mouse()`) isn't calibrated there and
+confirmed not to land reliably, unlike on Hyprland -- see "Sway support"
+above. If you're on Windows, you'd be the first person to actually run
+it, which is useful information either way, so please report back.

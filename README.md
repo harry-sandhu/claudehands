@@ -6,12 +6,14 @@
 [![PyPI](https://img.shields.io/pypi/v/claudehands)](https://pypi.org/project/claudehands/)
 [![license](https://img.shields.io/github/license/harry-sandhu/claudehands)](LICENSE)
 
-A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland):
-verified**, and **Windows: experimental, untested on a real Windows machine**.
-Anthropic's own "computer use" feature is macOS-only and closed-source; this
-fills the same role elsewhere. See [STATUS.md](STATUS.md) for a plain
-breakdown of what's actually been verified vs. written-but-unproven vs.
-not built yet.
+A desktop-control MCP server for Claude Code, on **Linux (Wayland/Hyprland
+or Sway): verified**, and **Windows: experimental, untested on a real
+Windows machine**. Anthropic's own "computer use" feature is macOS-only
+and closed-source; this fills the same role elsewhere. See
+[STATUS.md](STATUS.md) for a plain breakdown of what's actually been
+verified vs. written-but-unproven vs. not built yet (Sway's own caveats,
+like unverified cursor positioning, are there too -- it's not identical
+to the Hyprland support).
 
 - **Linux**: native Wayland tools (`grim`/`slurp`, `ydotool`, `hyprctl`,
   `wl-clipboard`) instead of X11-only ones like `xdotool`/`scrot`. The
@@ -48,27 +50,28 @@ called out throughout this README.
   disappears), or raise `TimeoutError`
 - `close_window(address)`: close a window
 - `minimize_window(address)` / `maximize_window(address)` / `restore_window(address)`:
-  first-class window-state tools. On Linux/Hyprland, minimize moves the
-  window to a special workspace (there's no native minimize concept) and
+  first-class window-state tools. On Hyprland, minimize moves the window
+  to a special workspace (there's no native minimize concept) and
   maximize *toggles* Hyprland's fullscreen dispatch (calling it twice
-  un-maximizes, since there's no separate un-maximize dispatch); on Windows
-  these are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE` calls, and
-  maximize is idempotent there.
+  un-maximizes, since there's no separate un-maximize dispatch); on Sway,
+  minimize uses Sway's own native scratchpad instead, and maximize
+  (`fullscreen enable`) is idempotent, same as Windows; on Windows these
+  are real `SW_MINIMIZE`/`SW_MAXIMIZE`/`SW_RESTORE` calls.
 - `move_window(address, x, y)` / `resize_window(address, width, height)`:
-  reposition/resize a window. On Linux/Hyprland these only have a visible
-  effect on a *floating* window (see `toggle_floating` below); this
-  matches mainline Hyprland's own tiled/floating distinction, not a
+  reposition/resize a window. On Linux (Hyprland or Sway) these only have
+  a visible effect on a *floating* window (see `toggle_floating` below);
+  this matches each compositor's own tiled/floating distinction, not a
   limitation specific to this project.
-- `toggle_floating(address)`: tiled ↔ floating (Linux/Hyprland only;
-  Windows windows are always effectively floating, so there's nothing to
-  toggle there)
+- `toggle_floating(address)`: tiled ↔ floating (Linux only; Windows
+  windows are always effectively floating, so there's nothing to toggle
+  there)
 - `switch_workspace(workspace)`: switch the active workspace; `workspace`
-  can be a number (`"3"`), a relative move (`"+1"`, `"-1"`), or a
-  special-workspace name (`"special:foo"`) (Linux/Hyprland only; Windows
+  can be a number (`"3"`), a relative move (`"+1"`, `"-1"`), or (Hyprland
+  only) a special-workspace name (`"special:foo"`) (Linux only; Windows
   has no equivalent exposed via `pywin32`)
 - `set_window_workspace(address, workspace)`: move a window to a
-  workspace without following it there (Linux/Hyprland only)
-- `list_workspaces()`: list all workspaces as JSON (Linux/Hyprland only)
+  workspace without following it there (Linux only)
+- `list_workspaces()`: list all workspaces as JSON (Linux only)
 - `find_elements(address, role=None, name_contains=None)`: find UI
   elements inside a window by accessibility role and/or name (both
   case-insensitive substrings) instead of guessing coordinates from a
@@ -80,7 +83,10 @@ called out throughout this README.
   vs. UI Automation's "Button") and aren't unified between the two; see
   Known limitations
 - `get_mouse_position()`: the cursor's current absolute coordinates, e.g.
-  to verify a `move_mouse`/`drag` actually landed where requested
+  to verify a `move_mouse`/`drag` actually landed where requested. Not
+  available on Sway: its IPC has no way to read the pointer's position
+  at all (unlike Hyprland), so this tool isn't registered there -- see
+  Known limitations.
 - `move_mouse(x, y)` / `click(button, double, clicks)` / `click_at(x, y, button, double, clicks)`:
   mouse control; `clicks` (default 1) supports triple-click and beyond,
   `double` is kept as shorthand for `clicks=2`
@@ -263,16 +269,24 @@ this is the one platform with no confirmed working install yet.
 
 ## Known limitations
 
-- Linux: tested only under Hyprland; other wlroots compositors should work
-  for `grim`/`slurp` (standard `wlr-screencopy`/`wlr-layer-shell` protocols).
-  `ydotool` (all mouse and keyboard input) goes through `/dev/uinput`
-  directly, so it's compositor- and X11-vs-Wayland-agnostic. An earlier
-  version used `wtype` for keyboard input instead; it was replaced after
-  live testing showed it delivers the wrong character to XWayland clients
-  (confirmed against both a Wine game and plain `xterm`: `hyprctl` showed
-  real focus and `wtype` exited 0, but the receiving app got empty/wrong
-  bytes instead of what was sent) while working fine on native Wayland
-  clients. `ydotool` was verified correct against both.
+- Linux: tested under Hyprland and (separately, less extensively) Sway.
+  Window management, root-free mouse click/drag/scroll, and root-free
+  keyboard input on Sway were all confirmed against a real nested Sway
+  session -- see STATUS.md's "Sway support" section for exactly what was
+  tested and two real surprises found there (tiled-window move/resize
+  behaving differently than Hyprland, and no way at all to read or set
+  the cursor's absolute position via Sway's IPC, unlike Hyprland's
+  `cursorpos`/`movecursor`). Other wlroots compositors beyond these two
+  haven't been tried; `grim`/`slurp` should work anywhere (standard
+  `wlr-screencopy`/`wlr-layer-shell` protocols), and `ydotool` goes
+  through `/dev/uinput` directly, so it's compositor- and
+  X11-vs-Wayland-agnostic. An earlier version used `wtype` for keyboard
+  input instead; it was replaced after live testing showed it delivers
+  the wrong character to XWayland clients (confirmed against both a Wine
+  game and plain `xterm`: `hyprctl` showed real focus and `wtype` exited
+  0, but the receiving app got empty/wrong bytes instead of what was
+  sent) while working fine on native Wayland clients. `ydotool` was
+  verified correct against both.
 - Linux: `scroll()` only sends a real wheel event if `wlrctl` is installed
   (it's AUR-only, not pulled in by `install.sh`). Without it, `scroll()`
   falls back to Page-Up/Page-Down keypresses. This won't do anything in an
@@ -306,7 +320,16 @@ this is the one platform with no confirmed working install yet.
   checked against `hyprctl cursorpos`) and corrects for it. This assumes a
   roughly constant, linear ratio and caches it per monitor (name +
   resolution), recalibrating automatically if the focused monitor or its
-  resolution changes mid-session.
+  resolution changes mid-session. On Sway specifically, there's no
+  calibration at all: Sway's IPC has no way to read the cursor's position
+  back (confirmed by checking its complete message-type list), so
+  `move_mouse()` there sends `ydotool`'s absolute move uncorrected and
+  `get_mouse_position()` isn't offered as a tool at all. Live-tested: a
+  `move_mouse()` + `click()` aimed at a real on-screen button, using
+  coordinates read from a real screenshot, did not land on it. Treat
+  cursor *positioning* as unverified on Sway even though
+  clicking/dragging/scrolling at the cursor's current position work fine
+  there.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display: not useful in a fully unattended loop, only when a human
   is at the keyboard to help pick the region.

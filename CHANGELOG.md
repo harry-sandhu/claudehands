@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Sway support (`backends/_sway.py`): window management (list, focus,
+  close, move/resize, minimize/restore via Sway's native scratchpad,
+  maximize/restore via Sway's idempotent `fullscreen enable`/`disable`,
+  workspace switching) now works on Sway, dispatched from `linux.py`
+  based on detecting which compositor is actually running
+  (`$SWAYSOCK`/`$HYPRLAND_INSTANCE_SIGNATURE`). The existing root-free
+  mouse (`_wayland_input.py`) and keyboard (`_wayland_keyboard.py`)
+  modules are reused unchanged, since Sway is also wlroots-based and
+  speaks the same protocols -- confirmed live against a real nested Sway
+  session, not assumed. Confirmed two real differences from Hyprland
+  along the way: Sway errors (or silently changes units) on
+  move/resize against a tiled window rather than silently no-opping, and
+  Sway's IPC has no way at all to read or set the pointer's absolute
+  position, so `get_mouse_position()` isn't offered on Sway
+  (`SUPPORTS_CURSOR_QUERY = False`) and `move_mouse()` there is an
+  uncalibrated best-effort rather than the self-calibrated path Hyprland
+  gets. See STATUS.md's "Sway support" section for exactly what was
+  tested and what wasn't.
+
 ## [0.3.1] - 2026-12-24
 
 ### Changed
