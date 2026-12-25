@@ -396,8 +396,7 @@ same access you have.
   key for (including dead keys, such as `^` on a German layout), when
   another layout is active, and for `key_down()`/`key_up()`. It also falls
   back while another program's virtual keyboard is Hyprland's main keyboard
-  (another running copy of this server from an older version, or a tool like
-  `wtype`); pressing a key on your own keyboard ends that. On Sway,
+  (for example, an older copy of this server that is still running); pressing a key on your own keyboard ends that. On Sway,
   XWayland typing always uses `ydotool`.
 - Linux: `screenshot(region=True)` opens an interactive crosshair on the
   live display: not useful in a fully unattended loop, only when a human
