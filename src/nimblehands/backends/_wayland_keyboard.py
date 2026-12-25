@@ -415,15 +415,26 @@ class _VirtualKeyboard:
         return int(time.monotonic() * 1000) & 0xFFFFFFFF
 
     def close(self) -> None:
+        """Destroy the keyboard and wait until the compositor has handled
+        everything sent. A compositor that sees the socket hang up first may
+        drop requests it hasn't read yet, losing the last keys."""
         try:
             self._send(_KEYBOARD_ID, _OP_DESTROY)
-        except OSError:
+            self._send(_WL_DISPLAY_ID, _DISPLAY_OP_SYNC, struct.pack("<I", _WL_SYNC_CALLBACK_ID))
+            while True:
+                object_id, size_and_opcode = struct.unpack("<II", _recv_exact(self._sock, 8))
+                if size_and_opcode >> 16 > 8:
+                    _recv_exact(self._sock, (size_and_opcode >> 16) - 8)
+                if object_id == _WL_SYNC_CALLBACK_ID and size_and_opcode & 0xFFFF == 0:
+                    break
+        except (OSError, ProtocolUnavailable):
             pass
         self._sock.close()
 
 
 _keyboard: _VirtualKeyboard | None = None
 _unavailable = False
+_keys_held = 0  # key_down() calls not yet matched by key_up()
 
 
 def get_virtual_keyboard() -> _VirtualKeyboard:
@@ -447,7 +458,8 @@ def get_virtual_keyboard() -> _VirtualKeyboard:
 def reset() -> None:
     """Drop the cached connection (and the "unavailable" memo) so the next
     call re-probes the compositor from scratch."""
-    global _keyboard, _unavailable
+    global _keyboard, _unavailable, _keys_held
+    _keys_held = 0
     if _keyboard is not None:
         try:
             _keyboard.close()
@@ -455,6 +467,14 @@ def reset() -> None:
             pass
     _keyboard = None
     _unavailable = False
+
+
+def _release_keyboard() -> None:
+    """Destroy the virtual keyboard unless it's holding a key down. While it
+    exists it stays Hyprland's main keyboard, with our made-up keymap, and
+    typing into XWayland apps then comes out wrong or not at all."""
+    if not _keys_held:
+        reset()
 
 
 def type_text(text: str) -> None:
@@ -469,6 +489,7 @@ def type_text(text: str) -> None:
         for code in keycodes:
             keyboard.key(code, True)
             keyboard.key(code, False)
+    _release_keyboard()
 
 
 def _named_key(keyboard: _VirtualKeyboard, name: str) -> int:
@@ -502,6 +523,7 @@ def press_combo(mods: list[str], target: str) -> None:
         keyboard.modifiers(0)
     for code in reversed(mod_codes):
         keyboard.key(code, False)
+    _release_keyboard()
 
 
 def key_down(mods: list[str], target: str) -> None:
@@ -514,6 +536,8 @@ def key_down(mods: list[str], target: str) -> None:
     if bitmask:
         keyboard.modifiers(bitmask)
     keyboard.key(target_code, True)
+    global _keys_held
+    _keys_held += 1
 
 
 def key_up(mods: list[str], target: str) -> None:
@@ -524,3 +548,6 @@ def key_up(mods: list[str], target: str) -> None:
     keyboard.modifiers(0)
     for code in reversed(mod_codes):
         keyboard.key(code, False)
+    global _keys_held
+    _keys_held = max(_keys_held - 1, 0)
+    _release_keyboard()

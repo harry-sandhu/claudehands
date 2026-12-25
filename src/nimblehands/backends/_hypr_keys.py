@@ -101,14 +101,18 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
 
 
 def _keyboard_names() -> tuple[str, str, str, str, str] | None:
-    """The main keyboard's keymap names, or None if it isn't on its first
-    layout: sendshortcut always reads keys on the first one."""
+    """The main keyboard's keymap names. None if sendshortcut can't be
+    trusted: it reads keys on the first layout only, and while some program's
+    virtual keyboard is the main one, keys arrive wrong or not at all, though
+    Hyprland still answers "ok"."""
     result = _run(["hyprctl", "devices", "-j"])
     if result.returncode != 0:
         return None
     keyboards = json.loads(result.stdout).get("keyboards", [])
     keyboard = next((k for k in keyboards if k.get("main")), None)
     if keyboard is None or keyboard.get("active_layout_index", 0) != 0:
+        return None
+    if keyboard.get("name", "").startswith("hl-virtual-keyboard"):
         return None
     rules, model, layout, variant, options = (
         keyboard.get(n, "") for n in ("rules", "model", "layout", "variant", "options")

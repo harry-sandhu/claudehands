@@ -20,12 +20,12 @@ def _have_xkbcommon() -> bool:
 needs_xkb = pytest.mark.skipif(not _have_xkbcommon(), reason="needs libxkbcommon and keymap data")
 
 
-def _fake_hyprctl(monkeypatch, *, lua=True, layout_index=0, answers="ok"):
+def _fake_hyprctl(monkeypatch, *, lua=True, layout_index=0, answers="ok", name="real-keyboard"):
     sent: list[str] = []
 
     def run(cmd):
         if cmd[1] == "devices":
-            keyboard = {"main": True, "layout": "us", "active_layout_index": layout_index}
+            keyboard = {"name": name, "main": True, "layout": "us", "active_layout_index": layout_index}
             out = json.dumps({"keyboards": [keyboard]})
         elif cmd[1] == "activewindow":
             out = json.dumps({"address": "0xabc"})
@@ -78,6 +78,12 @@ def test_nothing_is_sent_on_a_second_layout(monkeypatch):
     sent = _fake_hyprctl(monkeypatch, layout_index=1)
     assert hk.type_text("a") is False
     assert hk.press_combo([], "a") is False
+    assert sent == []
+
+
+def test_nothing_is_sent_while_a_virtual_keyboard_is_the_main_one(monkeypatch):
+    sent = _fake_hyprctl(monkeypatch, name="hl-virtual-keyboard-python3.12")
+    assert hk.type_text("a") is False
     assert sent == []
 
 

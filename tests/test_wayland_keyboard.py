@@ -387,3 +387,24 @@ def test_named_key_rejects_unknown_name():
     keyboard = _bare_keyboard(fake_sock)
     with pytest.raises(ValueError):
         wk._named_key(keyboard, "not_a_real_key")
+
+
+def test_the_keyboard_is_destroyed_after_use_but_not_while_a_key_is_held(monkeypatch):
+    closed = []
+
+    class _Keyboard:
+        def set_keymap(self, text): pass
+        def key(self, code, pressed): pass
+        def modifiers(self, *args): pass
+        def close(self): closed.append(True)
+
+    wk.reset()
+    monkeypatch.setattr(wk, "_VirtualKeyboard", _Keyboard)
+    wk.type_text("a")
+    assert len(closed) == 1
+    wk.key_down([], "a")
+    wk.press_combo([], "b")  # must not let go of "a"
+    assert len(closed) == 1
+    wk.key_up([], "a")
+    assert len(closed) == 2
+    assert wk._keyboard is None
