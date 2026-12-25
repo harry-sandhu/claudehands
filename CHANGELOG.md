@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Added
 - Sway support (`backends/_sway.py`): window management (list, focus,
   close, move/resize, minimize/restore via Sway's native scratchpad,

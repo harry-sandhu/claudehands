@@ -1,7 +1,7 @@
 [project]
 name = "claudehands"
-version = "0.3.1"
-description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl; Windows via pyautogui/pywin32)"
+version = "0.4.0"
+description = "Desktop-control MCP server for Claude Code (Linux/Wayland via grim/slurp/ydotool/hyprctl or swaymsg; Windows via pyautogui/pywin32)"
 readme = "README.md"
 authors = [
     { name = "harry-sandhu", email = "120314298+harry-sandhu@users.noreply.github.com" }
